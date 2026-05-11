@@ -1,5 +1,5 @@
 // ==========================================
-// HỆ THỐNG DMS - FULL MASTER ERD (49 BẢNG)
+// HỆ THỐNG DMS - FULL MASTER ERD (48 BẢNG)
 // Phiên bản: Final
 // Cập nhật: Chuẩn hóa IsDeleted / CreatedAt / UpdatedAt toàn bộ
 // Quy tắc:
@@ -67,6 +67,7 @@ Table Customers {
   CustomerID int [pk, increment]
   CustomerName nvarchar(255)
   Phone varchar(20) [unique]
+  Address nvarchar(500) [note: 'Địa chỉ giao hàng']
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
@@ -118,6 +119,7 @@ Table Products {
 
 Table Warehouses {
   WarehouseID int [pk, increment]
+  LocationID int [ref: > Locations.LocationID, note: 'Kho thuộc chi nhánh nào']
   WarehouseName nvarchar(255)
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
@@ -183,8 +185,8 @@ Table RouteTypes {
 Table Routes {
   RouteID int [pk, increment]
   RouteTypeID int [ref: > RouteTypes.RouteTypeID]
-  StartLocation nvarchar(255)
-  EndLocation nvarchar(255)
+  StartLocationID int [ref: > Locations.LocationID, note: 'Điểm xuất phát']
+  EndLocationID int [ref: > Locations.LocationID, note: 'Điểm đến']
   TotalDistance decimal(10,2)
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
@@ -222,16 +224,14 @@ Table Vehicles {
 
 Table VehicleAssignments {
   AssignmentID int [pk, increment]
-  VehicleID int [ref: > Vehicles.VehicleID]
-  DriverID int [ref: > Users.UserID, note: 'Tài xế phụ trách (User có Role là Driver)']
-  RouteID int [ref: > Routes.RouteID]
+  PlanID int [ref: > RoutePlans.PlanID, note: 'Phân công dựa trên kế hoạch tuyến đường nào']
   OrderID int [ref: > Orders.OrderID]
   ShipmentStatusID int [ref: > ShipmentStatuses.ShipmentStatusID]
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
 
-  Note: 'Bảng trung gian: Xe nào, Ai lái, Chở đơn gì, Chạy tuyến nào'
+  Note: 'Phân công thực tế: Kế hoạch nào, Chở đơn gì, Trạng thái giao'
 }
 
 Table RoutePlans {
@@ -317,19 +317,13 @@ Table ReportData {
 Table Locations {
   LocationID int [pk, increment]
   LocationName nvarchar(255)
+  Address nvarchar(500) [note: 'Địa chỉ chi nhánh']
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
 }
 
-Table InventoryLocations {
-  InvLocID int [pk, increment]
-  LocationID int [ref: > Locations.LocationID]
-  ProductID int [ref: > Products.ProductID]
-  Quantity int
-  IsDeleted boolean [default: false]
-  UpdatedAt timestamp [default: `now()`]
-}
+// InventoryLocations đã bỏ — tồn kho theo Location suy ra từ InventoryItems JOIN Warehouses (có LocationID)
 
 // --- 9. TRUY CẬP DI ĐỘNG (Mobile Access) ---
 
