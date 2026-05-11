@@ -80,7 +80,7 @@ Table Orders {
   PaymentStatusID int [ref: > PaymentStatuses.PaymentStatusID]
   OrderStatusID int [ref: > OrderStatuses.OrderStatusID]
   OrderDate timestamp [default: `now()`]
-  TotalAmount decimal(18,2)
+  // TotalAmount đã xóa — suy ra từ SUM(OrderDetails.Quantity * UnitPrice) để đạt 3NF
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
@@ -422,7 +422,7 @@ Table CreditLimits {
   CreditID int [pk, increment]
   CustomerID int [ref: > Customers.CustomerID]
   MaxLimit decimal(18,2)
-  CurrentDebt decimal(18,2) [default: 0]
+  // CurrentDebt đã xóa — suy ra từ (Invoices - Payments) để đạt 3NF
   IsDeleted boolean [default: false]
   UpdatedAt timestamp [default: `now()`]
 }
