@@ -1,0 +1,506 @@
+// ==========================================
+// HỆ THỐNG DMS - FULL MASTER ERD (49 BẢNG)
+// Phiên bản: Final
+// Cập nhật: Chuẩn hóa IsDeleted / CreatedAt / UpdatedAt toàn bộ
+// Quy tắc:
+//   - Bảng master data        → IsDeleted + CreatedAt + UpdatedAt
+//   - Bảng detail / con       → IsDeleted + UpdatedAt (không cần CreatedAt riêng vì kế thừa từ cha)
+//   - Bảng transaction / log  → CreatedAt only (không sửa, không xóa)
+//   - Bảng junction thuần     → không cần (chỉ là cầu nối 2 FK)
+// ==========================================
+
+// --- 1. QUẢN LÝ PHÂN QUYỀN (User Access Control) ---
+
+Table Roles {
+  RoleID int [pk, increment]
+  RoleName varchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Permissions {
+  PermissionID int [pk, increment]
+  PermissionName varchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Users {
+  UserID int [pk, increment]
+  RoleID int [ref: > Roles.RoleID]
+  Username varchar(100) [unique]
+  Password varchar(255)
+  FullName nvarchar(255)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table RolePermissions {
+  RolePermissionID int [pk, increment]
+  RoleID int [ref: > Roles.RoleID]
+  PermissionID int [ref: > Permissions.PermissionID]
+  // Junction thuần — không cần IsDeleted/timestamps
+}
+
+// --- 2. QUẢN LÝ ĐƠN HÀNG (Order Management) ---
+
+Table PaymentStatuses {
+  PaymentStatusID int [pk, increment]
+  StatusName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table OrderStatuses {
+  OrderStatusID int [pk, increment]
+  StatusName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Customers {
+  CustomerID int [pk, increment]
+  CustomerName nvarchar(255)
+  Phone varchar(20) [unique]
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Orders {
+  OrderID int [pk, increment]
+  CustomerID int [ref: > Customers.CustomerID]
+  SaleRepID int [ref: > Users.UserID, note: 'Nhân viên Sale phụ trách chốt đơn']
+  PaymentStatusID int [ref: > PaymentStatuses.PaymentStatusID]
+  OrderStatusID int [ref: > OrderStatuses.OrderStatusID]
+  OrderDate timestamp [default: `now()`]
+  TotalAmount decimal(18,2)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table OrderDetails {
+  OrderDetailID int [pk, increment]
+  OrderID int [ref: > Orders.OrderID]
+  ProductID int [ref: > Products.ProductID]
+  Quantity int
+  UnitPrice decimal(18,2)
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp
+  // Không cần CreatedAt riêng — kế thừa OrderDate từ Orders
+}
+
+// --- 3. THEO DÕI TỒN KHO (Inventory Tracking) ---
+
+Table Categories {
+  CategoryID int [pk, increment]
+  CategoryName nvarchar(255) [note: 'VD: Phân Ure, Phân NPK, Phân vi sinh...']
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Products {
+  ProductID int [pk, increment]
+  CategoryID int [ref: > Categories.CategoryID]
+  ProductName nvarchar(255)
+  BasePrice decimal(18,2) [note: 'Giá niêm yết mặc định. Hệ thống ưu tiên lấy giá trong ProductPrices trước, nếu không có mới dùng giá này.']
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Warehouses {
+  WarehouseID int [pk, increment]
+  WarehouseName nvarchar(255)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table InventoryItems {
+  ItemID int [pk, increment]
+  ProductID int [ref: > Products.ProductID]
+  WarehouseID int [ref: > Warehouses.WarehouseID]
+  Quantity int [note: 'Số lượng tồn kho hiện tại']
+  MinStockLevel int [default: 10, note: 'Mức tồn kho tối thiểu - dùng để chạy Trigger cảnh báo hết hàng']
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp [default: `now()`]
+  // Không cần CreatedAt — bản ghi được tạo cùng lúc kho/sản phẩm được tạo
+
+  indexes {
+    (ProductID, WarehouseID) [unique]
+  }
+}
+
+Table InventoryTransactions {
+  TransactionID int [pk, increment]
+  ItemID int [ref: > InventoryItems.ItemID, note: 'Trỏ thẳng vào InventoryItems để biết chính xác kho nào bị thay đổi']
+  TransactionType varchar(50) [note: 'IN, OUT, ADJUSTMENT']
+  QuantityChange int [note: 'Số lượng thay đổi — âm là xuất, dương là nhập']
+  Reason nvarchar(255)
+  CreatedAt timestamp [default: `now()`]
+  // Log transaction — không sửa, không xóa → chỉ CreatedAt
+}
+
+// --- 4. HỆ THỐNG GIÁ ĐỘNG (Dynamic Pricing) ---
+
+Table PriceLists {
+  PriceListID int [pk, increment]
+  ListName nvarchar(255) [note: 'VD: Bảng giá miền Bắc, Bảng giá mùa khô...']
+  ValidFrom date
+  ValidTo date
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table ProductPrices {
+  PriceID int [pk, increment]
+  ProductID int [ref: > Products.ProductID]
+  PriceListID int [ref: > PriceLists.PriceListID]
+  UnitPrice decimal(18,2) [note: 'Giá bán thực tế áp dụng theo khu vực/chiến dịch']
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp
+}
+
+// --- 5. LẬP KẾ HOẠCH TUYẾN ĐƯỜNG (Route Planning & Optimization) ---
+
+Table RouteTypes {
+  RouteTypeID int [pk, increment]
+  TypeName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Routes {
+  RouteID int [pk, increment]
+  RouteTypeID int [ref: > RouteTypes.RouteTypeID]
+  StartLocation nvarchar(255)
+  EndLocation nvarchar(255)
+  TotalDistance decimal(10,2)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table RouteStops {
+  StopID int [pk, increment]
+  RouteID int [ref: > Routes.RouteID]
+  OrderID int [ref: > Orders.OrderID, note: 'Đơn hàng cần giao tại điểm dừng này']
+  StopOrder int [note: 'Thứ tự dừng trong tuyến (1, 2, 3...) — dùng để tối ưu hóa lộ trình']
+  EstimatedArrival timestamp [note: 'Thời gian dự kiến đến điểm dừng']
+  ActualArrival timestamp [note: 'Thời gian thực tế đến — đối chiếu hiệu suất giao hàng']
+  Note nvarchar(255)
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp
+}
+
+Table ShipmentStatuses {
+  ShipmentStatusID int [pk, increment]
+  StatusName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Vehicles {
+  VehicleID int [pk, increment]
+  LicensePlate varchar(50) [unique]
+  Capacity decimal(10,2)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table VehicleAssignments {
+  AssignmentID int [pk, increment]
+  VehicleID int [ref: > Vehicles.VehicleID]
+  DriverID int [ref: > Users.UserID, note: 'Tài xế phụ trách (User có Role là Driver)']
+  RouteID int [ref: > Routes.RouteID]
+  OrderID int [ref: > Orders.OrderID]
+  ShipmentStatusID int [ref: > ShipmentStatuses.ShipmentStatusID]
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+
+  Note: 'Bảng trung gian: Xe nào, Ai lái, Chở đơn gì, Chạy tuyến nào'
+}
+
+Table RoutePlans {
+  PlanID int [pk, increment]
+  RouteID int [ref: > Routes.RouteID]
+  VehicleID int [ref: > Vehicles.VehicleID]
+  DriverID int [ref: > Users.UserID, note: 'Tham chiếu đến User có Role là Driver']
+  PlanDate date
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+// --- 6. QUẢN LÝ KHÁCH HÀNG (Customer Management) ---
+
+Table ActionTypes {
+  ActionTypeID int [pk, increment]
+  ActionName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table CustomerBehavior {
+  BehaviorID int [pk, increment]
+  CustomerID int [ref: > Customers.CustomerID]
+  ActionTypeID int [ref: > ActionTypes.ActionTypeID]
+  CreatedAt timestamp [default: `now()`]
+  // Log hành vi — không sửa, không xóa → chỉ CreatedAt
+}
+
+Table InteractionTypes {
+  InteractionTypeID int [pk, increment]
+  TypeName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table CustomerInteractions {
+  InteractionID int [pk, increment]
+  CustomerID int [ref: > Customers.CustomerID]
+  InteractionTypeID int [ref: > InteractionTypes.InteractionTypeID]
+  CreatedAt timestamp [default: `now()`]
+  // Log tương tác — không sửa, không xóa → chỉ CreatedAt
+}
+
+Table CustomerSegments {
+  SegmentID int [pk, increment]
+  SegmentName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table CustomerSegmentMappings {
+  MappingID int [pk, increment]
+  CustomerID int [ref: > Customers.CustomerID]
+  SegmentID int [ref: > CustomerSegments.SegmentID]
+  // Junction thuần — không cần IsDeleted/timestamps
+}
+
+// --- 7. BÁO CÁO & PHÂN TÍCH (Reporting & Analytics) ---
+
+Table Reports {
+  ReportID int [pk, increment]
+  ReportName nvarchar(255)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table ReportData {
+  DataID int [pk, increment]
+  ReportID int [ref: > Reports.ReportID]
+  Content text
+  CreatedAt timestamp [default: `now()`]
+  // Dữ liệu báo cáo — chỉ ghi một lần → chỉ CreatedAt
+}
+
+// --- 8. ĐA CHI NHÁNH (Multi-location Support) ---
+
+Table Locations {
+  LocationID int [pk, increment]
+  LocationName nvarchar(255)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table InventoryLocations {
+  InvLocID int [pk, increment]
+  LocationID int [ref: > Locations.LocationID]
+  ProductID int [ref: > Products.ProductID]
+  Quantity int
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp [default: `now()`]
+}
+
+// --- 9. TRUY CẬP DI ĐỘNG (Mobile Access) ---
+
+Table MobileDevices {
+  DeviceID int [pk, increment]
+  UserID int [ref: > Users.UserID, note: 'Thiết bị này thuộc về nhân viên nào']
+  DeviceName varchar(255)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table MobileAccessLogs {
+  LogID int [pk, increment]
+  DeviceID int [ref: > MobileDevices.DeviceID]
+  UserID int [ref: > Users.UserID]
+  CreatedAt timestamp [default: `now()`]
+  // Log truy cập — không sửa, không xóa → chỉ CreatedAt
+}
+
+// --- 10. TÍCH HỢP ERP (ERP Integration) ---
+
+Table ERPSystems {
+  SystemID int [pk, increment]
+  SystemName varchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table ERPIntegrations {
+  IntegrationID int [pk, increment]
+  SystemID int [ref: > ERPSystems.SystemID]
+  Status varchar(50)
+  CreatedAt timestamp [default: `now()`]
+  // Log mỗi lần sync — không sửa → chỉ CreatedAt
+}
+
+// --- 11. NHẬT KÝ HỆ THỐNG (Audit Trail) ---
+
+Table AuditTrails {
+  AuditID int [pk, increment]
+  UserID int [ref: > Users.UserID]
+  TableName varchar(100)
+  Action varchar(50) [note: 'INSERT, UPDATE, DELETE']
+  OldData text [note: 'Dữ liệu TRƯỚC khi thay đổi — lưu dạng JSON']
+  NewData text [note: 'Dữ liệu SAU khi thay đổi — lưu dạng JSON']
+  CreatedAt timestamp [default: `now()`]
+  // Log hệ thống — tuyệt đối không sửa, không xóa → chỉ CreatedAt
+
+  indexes {
+    (TableName, CreatedAt)
+  }
+}
+
+// --- 12. THÔNG BÁO (Notifications) ---
+
+Table NotificationStatuses {
+  NotifStatusID int [pk, increment]
+  StatusName nvarchar(100)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Notifications {
+  NotificationID int [pk, increment]
+  UserID int [ref: > Users.UserID]
+  NotifStatusID int [ref: > NotificationStatuses.NotifStatusID]
+  Message text
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+// --- 13. THANH TOÁN & CÔNG NỢ (Payment & Credit) ---
+
+Table Invoices {
+  InvoiceID int [pk, increment]
+  OrderID int [ref: > Orders.OrderID]
+  TotalAmount decimal(18,2)
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Payments {
+  PaymentID int [pk, increment]
+  InvoiceID int [ref: > Invoices.InvoiceID]
+  AmountPaid decimal(18,2)
+  CreatedAt timestamp [default: `now()`]
+  // Giao dịch thanh toán — không sửa, không xóa → chỉ CreatedAt
+}
+
+Table CreditLimits {
+  CreditID int [pk, increment]
+  CustomerID int [ref: > Customers.CustomerID]
+  MaxLimit decimal(18,2)
+  CurrentDebt decimal(18,2) [default: 0]
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp [default: `now()`]
+}
+
+// --- 14. KHUYẾN MÃI & CHIẾT KHẤU (Promotions & Discounts) ---
+
+Table Promotions {
+  PromotionID int [pk, increment]
+  PromotionName nvarchar(255)
+  DiscountPercentage decimal(5,2)
+  StartDate date
+  EndDate date
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table OrderPromotions {
+  OrderPromoID int [pk, increment]
+  OrderID int [ref: > Orders.OrderID]
+  PromotionID int [ref: > Promotions.PromotionID]
+  // Junction thuần — không cần IsDeleted/timestamps
+}
+
+// --- 15. THU HỒI VÀ TRẢ HÀNG (RMA - Returns) ---
+
+Table ReturnRequests {
+  ReturnID int [pk, increment]
+  OrderID int [ref: > Orders.OrderID]
+  CustomerID int [ref: > Customers.CustomerID]
+  Reason text
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table ReturnDetails {
+  ReturnDetailID int [pk, increment]
+  ReturnID int [ref: > ReturnRequests.ReturnID]
+  ProductID int [ref: > Products.ProductID]
+  Quantity int
+  Condition nvarchar(50)
+  IsDeleted boolean [default: false]
+  UpdatedAt timestamp
+}
+
+// ==========================================
+// 16. ĐA NGÔN NGỮ (Multi-language Support)
+// ==========================================
+
+Table Languages {
+  LanguageID int [pk, increment]
+  Code varchar(10) [unique, note: 'Mã ngôn ngữ chuẩn ISO 639-1. VD: vi, en, km, lo...']
+  Name nvarchar(100) [note: 'Tên ngôn ngữ. VD: Tiếng Việt, English...']
+  IsDefault boolean [default: false, note: 'Chỉ 1 bản ghi được phép = true. Enforce ở tầng app hoặc DB trigger.']
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
+}
+
+Table Translations {
+  TranslationID int [pk, increment]
+  LanguageID int [ref: > Languages.LanguageID]
+  EntityType varchar(100) [note: 'Tên bảng gốc. VD: Products, Categories, CustomerSegments...']
+  EntityID int [note: 'PK của bản ghi cần dịch trong bảng EntityType — FK mềm, validate ở tầng app']
+  FieldName varchar(100) [note: 'Tên cột cần dịch. VD: ProductName, CategoryName...']
+  Value nvarchar(1000) [note: 'Nội dung đã dịch sang ngôn ngữ tương ứng']
+  UpdatedAt timestamp [default: `now()`]
+  // Không cần IsDeleted — xóa hẳn bản dịch thì DELETE luôn
+  // Không cần CreatedAt — UpdatedAt đủ để audit
+
+  indexes {
+    (EntityType, EntityID, FieldName, LanguageID) [unique, note: 'Composite index bắt buộc — tránh trùng bản dịch và tăng tốc query']
+  }
+}
