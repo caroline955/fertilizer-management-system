@@ -4,7 +4,7 @@
 // Cập nhật: Chuẩn hóa IsDeleted / CreatedAt / UpdatedAt toàn bộ
 // Quy tắc:
 //   - Bảng master data        → IsDeleted + CreatedAt + UpdatedAt
-//   - Bảng detail / con       → IsDeleted + UpdatedAt (không cần CreatedAt riêng vì kế thừa từ cha)
+//Bảng detail / con → IsDeleted + CreatedAt + UpdatedAt nếu cần theo dõi thời điểm phát sinh
 //   - Bảng transaction / log  → CreatedAt only (không sửa, không xóa)
 //   - Bảng junction thuần     → không cần (chỉ là cầu nối 2 FK)
 // ==========================================
@@ -31,7 +31,7 @@ Table Users {
   UserID int [pk, increment]
   RoleID int [ref: > Roles.RoleID]
   Username varchar(100) [unique]
-  Password varchar(255)
+  PasswordHash varchar(255)
   FullName nvarchar(255)
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
@@ -195,16 +195,21 @@ Table Routes {
 
 Table RouteStops {
   StopID int [pk, increment]
-  RouteID int [ref: > Routes.RouteID]
-  OrderID int [ref: > Orders.OrderID, note: 'Đơn hàng cần giao tại điểm dừng này']
-  StopOrder int [note: 'Thứ tự dừng trong tuyến (1, 2, 3...) — dùng để tối ưu hóa lộ trình']
-  EstimatedArrival timestamp [note: 'Thời gian dự kiến đến điểm dừng']
-  ActualArrival timestamp [note: 'Thời gian thực tế đến — đối chiếu hiệu suất giao hàng']
-  Note nvarchar(255)
+  AssignmentID int [ref: > VehicleAssignments.AssignmentID]
+  DetailID int [ref: > AssignmentDetails.DetailID]
+  StopOrder int
+  EstimatedArrival timestamp
+  ActualArrival timestamp
   IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
-}
 
+  indexes {
+    (DetailID) [unique]
+    (AssignmentID, StopOrder) [unique]
+  }
+}
+//StopOrder int [note: 'Thứ tự giao trong cùng một chuyến xe']
 Table ShipmentStatuses {
   ShipmentStatusID int [pk, increment]
   StatusName nvarchar(100)
@@ -224,21 +229,30 @@ Table Vehicles {
 
 Table VehicleAssignments {
   AssignmentID int [pk, increment]
-  PlanID int [ref: > RoutePlans.PlanID, note: 'Phân công dựa trên kế hoạch tuyến đường nào']
-  OrderID int [ref: > Orders.OrderID]
+  PlanID int [ref: > RoutePlans.PlanID]
+  VehicleID int [ref: > Vehicles.VehicleID]
+  DriverID int [ref: > Users.UserID]
   ShipmentStatusID int [ref: > ShipmentStatuses.ShipmentStatusID]
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
   UpdatedAt timestamp
+}
+Table AssignmentDetails {
+  DetailID int [pk, increment]
+  AssignmentID int [ref: > VehicleAssignments.AssignmentID]
+  OrderID int [ref: > Orders.OrderID]
+  IsDeleted boolean [default: false]
+  CreatedAt timestamp [default: `now()`]
+  UpdatedAt timestamp
 
-  Note: 'Phân công thực tế: Kế hoạch nào, Chở đơn gì, Trạng thái giao'
+  indexes {
+    (AssignmentID, OrderID) [unique]
+  }
 }
 
 Table RoutePlans {
   PlanID int [pk, increment]
   RouteID int [ref: > Routes.RouteID]
-  VehicleID int [ref: > Vehicles.VehicleID]
-  DriverID int [ref: > Users.UserID, note: 'Tham chiếu đến User có Role là Driver']
   PlanDate date
   IsDeleted boolean [default: false]
   CreatedAt timestamp [default: `now()`]
