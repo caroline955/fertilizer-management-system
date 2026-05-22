@@ -1,0 +1,482 @@
+-- XÓA DATABASE CŨ (NẾU CÓ) ĐỂ LÀM SẠCH HỆ THỐNG
+DROP DATABASE IF EXISTS dms_fertilizer;
+
+-- TẠO MỚI LẠI TỪ ĐẦU
+CREATE DATABASE dms_fertilizer CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE dms_fertilizer;
+
+-- Tắt kiểm tra khóa ngoại
+SET FOREIGN_KEY_CHECKS = 0;
+-- ============================================================================
+-- PHÂN HỆ 1: TÀI KHOẢN, PHÂN QUYỀN (RBAC) & LOGS
+-- ============================================================================
+
+CREATE TABLE `Users` (
+  `UserID` INT AUTO_INCREMENT PRIMARY KEY,
+  `Username` VARCHAR(100) UNIQUE NOT NULL,
+  `PasswordHash` VARCHAR(255) NOT NULL,
+  `FullName` NVARCHAR(255) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Roles` (
+  `RoleID` INT AUTO_INCREMENT PRIMARY KEY,
+  `RoleName` VARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `UserRoles` (
+  `UserID` INT NOT NULL,
+  `RoleID` INT NOT NULL,
+  `AssignedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`UserID`, `RoleID`),
+  FOREIGN KEY (`UserID`) REFERENCES `Users` (`UserID`) ON DELETE CASCADE,
+  FOREIGN KEY (`RoleID`) REFERENCES `Roles` (`RoleID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `Permissions` (
+  `PermissionID` INT AUTO_INCREMENT PRIMARY KEY,
+  `PermissionName` VARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `RolePermissions` (
+  `RoleID` INT NOT NULL,
+  `PermissionID` INT NOT NULL,
+  PRIMARY KEY (`RoleID`, `PermissionID`),
+  FOREIGN KEY (`RoleID`) REFERENCES `Roles` (`RoleID`) ON DELETE CASCADE,
+  FOREIGN KEY (`PermissionID`) REFERENCES `Permissions` (`PermissionID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `AuditTrails` (
+  `AuditID` INT AUTO_INCREMENT PRIMARY KEY,
+  `UserID` INT NULL,
+  `TableName` VARCHAR(100) NOT NULL,
+  `Action` VARCHAR(50) NOT NULL,
+  `OldData` TEXT NULL,
+  `NewData` TEXT NULL,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`UserID`) REFERENCES `Users` (`UserID`) ON DELETE SET NULL
+);
+
+CREATE TABLE `NotificationStatuses` (
+  `NotifStatusID` INT AUTO_INCREMENT PRIMARY KEY,
+  `StatusName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Notifications` (
+  `NotificationID` INT AUTO_INCREMENT PRIMARY KEY,
+  `UserID` INT NOT NULL,
+  `NotifStatusID` INT NOT NULL,
+  `Message` TEXT NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`UserID`) REFERENCES `Users` (`UserID`) ON DELETE CASCADE,
+  FOREIGN KEY (`NotifStatusID`) REFERENCES `NotificationStatuses` (`NotifStatusID`)
+);
+
+CREATE TABLE `MobileDevices` (
+  `DeviceID` INT AUTO_INCREMENT PRIMARY KEY,
+  `UserID` INT NOT NULL,
+  `DeviceName` VARCHAR(255) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`UserID`) REFERENCES `Users` (`UserID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `MobileAccessLogs` (
+  `LogID` INT AUTO_INCREMENT PRIMARY KEY,
+  `DeviceID` INT NOT NULL,
+  `UserID` INT NOT NULL,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`DeviceID`) REFERENCES `MobileDevices` (`DeviceID`) ON DELETE CASCADE,
+  FOREIGN KEY (`UserID`) REFERENCES `Users` (`UserID`) ON DELETE CASCADE
+);
+
+-- ============================================================================
+-- PHÂN HỆ 2: KHÁCH HÀNG & HẠN MỨC CÔNG NỢ
+-- ============================================================================
+
+CREATE TABLE `Customers` (
+  `CustomerID` INT AUTO_INCREMENT PRIMARY KEY,
+  `CustomerName` NVARCHAR(255) NOT NULL,
+  `Phone` VARCHAR(20) UNIQUE NULL,
+  `Address` NVARCHAR(500) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `CreditLimits` (
+  `CreditID` INT AUTO_INCREMENT PRIMARY KEY,
+  `CustomerID` INT UNIQUE NOT NULL,
+  `MaxLimit` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`CustomerID`) REFERENCES `Customers` (`CustomerID`) ON DELETE CASCADE
+);
+
+-- ============================================================================
+-- PHÂN HỆ 3: SẢN PHẨM PHÂN BÓN & BẢNG GIÁ
+-- ============================================================================
+
+CREATE TABLE `Categories` (
+  `CategoryID` INT AUTO_INCREMENT PRIMARY KEY,
+  `CategoryName` NVARCHAR(255) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Products` (
+  `ProductID` INT AUTO_INCREMENT PRIMARY KEY,
+  `CategoryID` INT NULL,
+  `ProductName` NVARCHAR(255) NOT NULL,
+  `BasePrice` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `ERPProductCode` VARCHAR(100) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`CategoryID`) REFERENCES `Categories` (`CategoryID`) ON DELETE SET NULL
+);
+
+CREATE TABLE `PriceLists` (
+  `PriceListID` INT AUTO_INCREMENT PRIMARY KEY,
+  `ListName` NVARCHAR(255) NOT NULL,
+  `ValidFrom` DATE NULL,
+  `ValidTo` DATE NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `ProductPrices` (
+  `ProductID` INT NOT NULL,
+  `PriceListID` INT NOT NULL,
+  `UnitPrice` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`ProductID`, `PriceListID`),
+  FOREIGN KEY (`ProductID`) REFERENCES `Products` (`ProductID`) ON DELETE CASCADE,
+  FOREIGN KEY (`PriceListID`) REFERENCES `PriceLists` (`PriceListID`) ON DELETE CASCADE
+);
+
+-- ============================================================================
+-- PHÂN HỆ 4: ĐƠN HÀNG, THANH TOÁN & KHUYẾN MÃI
+-- ============================================================================
+
+CREATE TABLE `OrderStatuses` (
+  `OrderStatusID` INT AUTO_INCREMENT PRIMARY KEY,
+  `StatusName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `PaymentStatuses` (
+  `PaymentStatusID` INT AUTO_INCREMENT PRIMARY KEY,
+  `StatusName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Orders` (
+  `OrderID` INT AUTO_INCREMENT PRIMARY KEY,
+  `CustomerID` INT NOT NULL,
+  `SaleRepID` INT NULL,
+  `PaymentStatusID` INT NULL,
+  `OrderStatusID` INT NULL,
+  `OrderDate` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`CustomerID`) REFERENCES `Customers` (`CustomerID`),
+  FOREIGN KEY (`SaleRepID`) REFERENCES `Users` (`UserID`) ON DELETE SET NULL,
+  FOREIGN KEY (`PaymentStatusID`) REFERENCES `PaymentStatuses` (`PaymentStatusID`),
+  FOREIGN KEY (`OrderStatusID`) REFERENCES `OrderStatuses` (`OrderStatusID`)
+);
+
+CREATE TABLE `OrderDetails` (
+  `OrderDetailID` INT AUTO_INCREMENT PRIMARY KEY,
+  `OrderID` INT NOT NULL,
+  `ProductID` INT NOT NULL,
+  `Quantity` INT NOT NULL DEFAULT 0,
+  `UnitPrice` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`OrderID`) REFERENCES `Orders` (`OrderID`) ON DELETE CASCADE,
+  FOREIGN KEY (`ProductID`) REFERENCES `Products` (`ProductID`)
+);
+
+CREATE TABLE `Promotions` (
+  `PromotionID` INT AUTO_INCREMENT PRIMARY KEY,
+  `PromotionName` NVARCHAR(255) NOT NULL,
+  `DiscountPercentage` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  `StartDate` DATE NULL,
+  `EndDate` DATE NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `OrderPromotions` (
+  `OrderID` INT NOT NULL,
+  `PromotionID` INT NOT NULL,
+  PRIMARY KEY (`OrderID`, `PromotionID`),
+  FOREIGN KEY (`OrderID`) REFERENCES `Orders` (`OrderID`) ON DELETE CASCADE,
+  FOREIGN KEY (`PromotionID`) REFERENCES `Promotions` (`PromotionID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `InvoiceStatuses` (
+  `InvoiceStatusID` INT AUTO_INCREMENT PRIMARY KEY,
+  `StatusName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Invoices` (
+  `InvoiceID` INT AUTO_INCREMENT PRIMARY KEY,
+  `OrderID` INT UNIQUE NOT NULL,
+  `InvoiceStatusID` INT NULL,
+  `TotalAmount` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `IssuedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`OrderID`) REFERENCES `Orders` (`OrderID`) ON DELETE CASCADE,
+  FOREIGN KEY (`InvoiceStatusID`) REFERENCES `InvoiceStatuses` (`InvoiceStatusID`)
+);
+
+CREATE TABLE `PaymentMethods` (
+  `PaymentMethodID` INT AUTO_INCREMENT PRIMARY KEY,
+  `MethodName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Payments` (
+  `PaymentID` INT AUTO_INCREMENT PRIMARY KEY,
+  `InvoiceID` INT NOT NULL,
+  `PaymentMethodID` INT NULL,
+  `AmountPaid` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`InvoiceID`) REFERENCES `Invoices` (`InvoiceID`) ON DELETE CASCADE,
+  FOREIGN KEY (`PaymentMethodID`) REFERENCES `PaymentMethods` (`PaymentMethodID`)
+);
+
+CREATE TABLE `ReturnRequests` (
+  `ReturnID` INT AUTO_INCREMENT PRIMARY KEY,
+  `OrderID` INT NOT NULL,
+  `Reason` TEXT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`OrderID`) REFERENCES `Orders` (`OrderID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `ReturnDetails` (
+  `ReturnDetailID` INT AUTO_INCREMENT PRIMARY KEY,
+  `ReturnID` INT NOT NULL,
+  `ProductID` INT NOT NULL,
+  `Quantity` INT NOT NULL DEFAULT 0,
+  `Condition` NVARCHAR(50) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`ReturnID`) REFERENCES `ReturnRequests` (`ReturnID`) ON DELETE CASCADE,
+  FOREIGN KEY (`ProductID`) REFERENCES `Products` (`ProductID`)
+);
+
+-- ============================================================================
+-- PHÂN HỆ 5: QUAN LÝ KHO BÃI & BIẾN ĐỘNG TỒN KHO
+-- ============================================================================
+
+CREATE TABLE `Locations` (
+  `LocationID` INT AUTO_INCREMENT PRIMARY KEY,
+  `LocationName` NVARCHAR(255) NOT NULL,
+  `Address` NVARCHAR(500) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Warehouses` (
+  `WarehouseID` INT AUTO_INCREMENT PRIMARY KEY,
+  `LocationID` INT NULL,
+  `WarehouseName` NVARCHAR(255) NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`LocationID`) REFERENCES `Locations` (`LocationID`) ON DELETE SET NULL
+);
+
+CREATE TABLE `InventoryItems` (
+  `ItemID` INT AUTO_INCREMENT PRIMARY KEY,
+  `ProductID` INT NOT NULL,
+  `WarehouseID` INT NOT NULL,
+  `Quantity` INT NOT NULL DEFAULT 0,
+  `MinStockLevel` INT NOT NULL DEFAULT 10,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`ProductID`) REFERENCES `Products` (`ProductID`),
+  FOREIGN KEY (`WarehouseID`) REFERENCES `Warehouses` (`WarehouseID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `InventoryTransactionTypes` (
+  `TransactionTypeID` INT AUTO_INCREMENT PRIMARY KEY,
+  `TypeName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `InventoryTransactions` (
+  `TransactionID` INT AUTO_INCREMENT PRIMARY KEY,
+  `ItemID` INT NOT NULL,
+  `TransactionTypeID` INT NULL,
+  `QuantityChange` INT NOT NULL,
+  `Reason` NVARCHAR(255) NULL,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`ItemID`) REFERENCES `InventoryItems` (`ItemID`) ON DELETE CASCADE,
+  FOREIGN KEY (`TransactionTypeID`) REFERENCES `InventoryTransactionTypes` (`TransactionTypeID`)
+);
+
+CREATE TABLE `OrderFulfillments` (
+  `FulfillmentID` INT AUTO_INCREMENT PRIMARY KEY,
+  `OrderDetailID` INT NOT NULL,
+  `WarehouseID` INT NOT NULL,
+  `QuantityAllocated` INT NOT NULL DEFAULT 0,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`OrderDetailID`) REFERENCES `OrderDetails` (`OrderDetailID`) ON DELETE CASCADE,
+  FOREIGN KEY (`WarehouseID`) REFERENCES `Warehouses` (`WarehouseID`)
+);
+
+-- ============================================================================
+-- PHÂN HỆ 6: ĐIỀU PHỐI LOGISTICS VẬN CHUYỂN
+-- ============================================================================
+
+CREATE TABLE `RouteTypes` (
+  `RouteTypeID` INT AUTO_INCREMENT PRIMARY KEY,
+  `TypeName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `Routes` (
+  `RouteID` INT AUTO_INCREMENT PRIMARY KEY,
+  `RouteTypeID` INT NULL,
+  `StartLocationID` INT NULL,
+  `EndLocationID` INT NULL,
+  `TotalDistance` DECIMAL(10,2) NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`RouteTypeID`) REFERENCES `RouteTypes` (`RouteTypeID`),
+  FOREIGN KEY (`StartLocationID`) REFERENCES `Locations` (`LocationID`),
+  FOREIGN KEY (`EndLocationID`) REFERENCES `Locations` (`LocationID`)
+);
+
+CREATE TABLE `RoutePlans` (
+  `PlanID` INT AUTO_INCREMENT PRIMARY KEY,
+  `RouteID` INT NULL,
+  `PlanDate` DATE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`RouteID`) REFERENCES `Routes` (`RouteID`) ON DELETE SET NULL
+);
+
+CREATE TABLE `Vehicles` (
+  `VehicleID` INT AUTO_INCREMENT PRIMARY KEY,
+  `LicensePlate` VARCHAR(50) UNIQUE NOT NULL,
+  `Capacity` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `ShipmentStatuses` (
+  `ShipmentStatusID` INT AUTO_INCREMENT PRIMARY KEY,
+  `StatusName` NVARCHAR(100) UNIQUE NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE `VehicleAssignments` (
+  `AssignmentID` INT AUTO_INCREMENT PRIMARY KEY,
+  `PlanID` INT NULL,
+  `VehicleID` INT NULL,
+  `DriverID` INT NULL,
+  `ShipmentStatusID` INT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`PlanID`) REFERENCES `RoutePlans` (`PlanID`) ON DELETE SET NULL,
+  FOREIGN KEY (`VehicleID`) REFERENCES `Vehicles` (`VehicleID`) ON DELETE SET NULL,
+  FOREIGN KEY (`DriverID`) REFERENCES `Users` (`UserID`) ON DELETE SET NULL,
+  FOREIGN KEY (`ShipmentStatusID`) REFERENCES `ShipmentStatuses` (`ShipmentStatusID`)
+);
+
+CREATE TABLE `AssignmentDetails` (
+  `DetailID` INT AUTO_INCREMENT PRIMARY KEY,
+  `AssignmentID` INT NOT NULL,
+  `OrderID` INT NOT NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`AssignmentID`) REFERENCES `VehicleAssignments` (`AssignmentID`) ON DELETE CASCADE,
+  FOREIGN KEY (`OrderID`) REFERENCES `Orders` (`OrderID`) ON DELETE CASCADE
+);
+
+CREATE TABLE `RouteStops` (
+  `StopID` INT AUTO_INCREMENT PRIMARY KEY,
+  `AssignmentID` INT NOT NULL,
+  `DetailID` INT NULL,
+  `StopOrder` INT NOT NULL,
+  `EstimatedArrival` TIMESTAMP NULL,
+  `ActualArrival` TIMESTAMP NULL,
+  `IsDeleted` BOOLEAN DEFAULT FALSE,
+  `CreatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `UpdatedAt` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`AssignmentID`) REFERENCES `VehicleAssignments` (`AssignmentID`) ON DELETE CASCADE,
+  FOREIGN KEY (`DetailID`) REFERENCES `AssignmentDetails` (`DetailID`) ON DELETE SET NULL
+);
+
+-- ============================================================================
+-- THIẾT LẬP CÁC CHỈ MỤC (INDEXES) VÀ RÀNG BUỘC PHỨC HỢP DUY NHẤT (UNIQUE)
+-- ============================================================================
+
+-- Khôi phục kiểm tra khóa ngoại sau khi thiết lập xong cấu trúc bảng
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- 1. Các chỉ mục tối ưu hóa hiệu năng tìm kiếm hệ thống (Non-unique Indexes)
+CREATE INDEX `AuditTrails_index_0` ON `AuditTrails` (`TableName`, `CreatedAt`);
+CREATE INDEX `Orders_index_1` ON `Orders` (`CustomerID`, `OrderDate`);
+
+-- 2. Các chỉ mục duy nhất ràng buộc logic nghiệp vụ (Unique Constraints)
+CREATE UNIQUE INDEX `OrderDetails_index_2` ON `OrderDetails` (`OrderID`, `ProductID`);
+CREATE UNIQUE INDEX `InventoryItems_index_3` ON `InventoryItems` (`ProductID`, `WarehouseID`);
+CREATE UNIQUE INDEX `OrderFulfillments_index_4` ON `OrderFulfillments` (`OrderDetailID`, `WarehouseID`);
+CREATE UNIQUE INDEX `Routes_index_5` ON `Routes` (`RouteTypeID`, `StartLocationID`, `EndLocationID`);
+CREATE UNIQUE INDEX `AssignmentDetails_index_6` ON `AssignmentDetails` (`AssignmentID`, `OrderID`);
+CREATE UNIQUE INDEX `RouteStops_index_7` ON `RouteStops` (`AssignmentID`, `StopOrder`);
