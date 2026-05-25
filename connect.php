@@ -13,8 +13,7 @@ error_reporting(E_ALL);
 define('DB_SERVER', 'localhost');
 define('DB_USERNAME', 'root');
 define('DB_PASSWORD', '');
-define('DB_NAME', 'PVCFC_DMS');
-
+define('DB_NAME', 'dms_fertilizer');
 try {
     // Khởi tạo thực thể PDO (PHP Data Objects) kết nối tập trung
     $pdo = new PDO("mysql:host=" . DB_SERVER . ";dbname=" . DB_NAME, DB_USERNAME, DB_PASSWORD);

@@ -1,18 +1,7 @@
 <?php
-// 1. KẾT NỐI CƠ SỞ DỮ LIỆU BẰNG PDO
-define('DB_SERVER', 'localhost');
-define('DB_USERNAME', 'root');
-define('DB_PASSWORD', '');
-define('DB_NAME', 'PVCFC_DMS');
+require_once __DIR__ . '/connect.php';
 
-try {
-    $pdo = new PDO("mysql:host=" . DB_SERVER . ";dbname=" . DB_NAME, DB_USERNAME, DB_PASSWORD);
-    // Bật chế độ ném Exception khi có lỗi SQL để kích hoạt Rollback
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec("set names utf8");
-} catch(PDOException $e) {
-    die("LỖI KẾT NỐI: " . $e->getMessage());
-}
+// phần xử lý tiếp theo ở dưới
 
 // 2. KIỂM TRA REQUEST LÀ POST
 if ($_SERVER["REQUEST_METHOD"] == "POST") {
@@ -69,7 +58,13 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
             // Kỹ thuật Snapshot: Lấy giá gốc TẠI THỜI ĐIỂM HIỆN TẠI từ bảng Products
             // (Đảm bảo giá trong đơn hàng không bị đổi nếu sau này công ty cập nhật bảng giá)
-            $stmt_price = $pdo->prepare("SELECT BasePrice FROM Products WHERE ProductID = ? AND IsDeleted = 0");
+            $stmt_price = $pdo->prepare("
+                SELECT UnitPrice 
+                FROM ProductPrices 
+                WHERE ProductID = ? AND IsDeleted = 0
+                ORDER BY PriceListID DESC
+                LIMIT 1
+            ");
             $stmt_price->execute([$prod_id]);
             $current_price = $stmt_price->fetchColumn();
 

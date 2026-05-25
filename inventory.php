@@ -1,17 +1,7 @@
 <?php
-// 1. KẾT NỐI CƠ SỞ DỮ LIỆU BẰNG PDO
-define('DB_SERVER', 'localhost');
-define('DB_USERNAME', 'root');
-define('DB_PASSWORD', '');
-define('DB_NAME', 'PVCFC_DMS');
+require_once __DIR__ . '/connect.php';
 
-try {
-    $pdo = new PDO("mysql:host=" . DB_SERVER . ";dbname=" . DB_NAME, DB_USERNAME, DB_PASSWORD);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->exec("set names utf8");
-} catch(PDOException $e) {
-    die("LỖI KẾT NỐI: " . $e->getMessage());
-}
+// phần xử lý tiếp theo ở dưới
 
 // 2. LẤY DANH SÁCH KHO ĐỂ LỌC (Dropdown)
 $sql_warehouses = "SELECT WarehouseID, WarehouseName FROM Warehouses WHERE IsDeleted = 0";
@@ -22,7 +12,7 @@ $selected_warehouse = isset($_GET['warehouse_id']) ? intval($_GET['warehouse_id'
 // 3. TRUY VẤN TỒN KHO THỜI GIAN THỰC (JOIN BẢNG InventoryItems, Products, Warehouses)
 $sql_inventory = "SELECT 
                     ii.ItemID,
-                    p.ERPProductCode,
+                    p.SKU AS ERPProductCode,
                     p.ProductName,
                     w.WarehouseName,
                     ii.Quantity,
@@ -32,7 +22,7 @@ $sql_inventory = "SELECT
                   JOIN Products p ON ii.ProductID = p.ProductID
                   JOIN Warehouses w ON ii.WarehouseID = w.WarehouseID
                   WHERE ii.IsDeleted = 0 AND p.IsDeleted = 0";
-
+                 
 // Nếu người dùng chọn lọc theo 1 kho cụ thể
 if ($selected_warehouse > 0) {
     $sql_inventory .= " AND ii.WarehouseID = $selected_warehouse";
@@ -62,6 +52,7 @@ foreach ($inventory_items as $item) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PVCFC DMS - Quản Lý Tồn Kho</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="assets/css/app.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; }
