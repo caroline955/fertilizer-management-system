@@ -1,24 +1,17 @@
 <?php
-// ======================================================
-// PVCFC DMS - CENTRAL DATABASE CONNECTION
-// Database dùng cho project hiện tại: dms_fertilizer
-// Tất cả trang dùng chung file này qua require_once 'connect.php'
-// ======================================================
-
+// PVCFC DMS - database connector + safe helper functions
 ini_set('display_errors', 1);
 ini_set('display_startup_errors', 1);
 error_reporting(E_ALL);
 
-define('DB_SERVER', 'localhost');
-define('DB_USERNAME', 'root');
-define('DB_PASSWORD', '');
-define('DB_NAME', 'dms_fertilizer');
+if (!defined('DB_SERVER')) define('DB_SERVER', 'localhost');
+if (!defined('DB_USERNAME')) define('DB_USERNAME', 'root');
+if (!defined('DB_PASSWORD')) define('DB_PASSWORD', '');
+if (!defined('DB_NAME')) define('DB_NAME', 'dms_fertilizer');
 
 $pdo = null;
-$dbError = null;
 $GLOBALS['ACTIVE_DB_NAME'] = DB_NAME;
-$GLOBALS['ACTIVE_DB_SCORE'] = 0;
-$GLOBALS['DMS_QUERY_ERRORS'] = [];
+$GLOBALS['DMS_QUERY_ERRORS'] = $GLOBALS['DMS_QUERY_ERRORS'] ?? [];
 
 try {
     $pdo = new PDO(
@@ -33,135 +26,118 @@ try {
     );
     $pdo->exec('SET NAMES utf8mb4');
 } catch (Throwable $e) {
-    $dbError = $e->getMessage();
-    $pdo = null;
+    die('HỆ THỐNG DMS LỖI KẾT NỐI CSDL: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
 }
 
-if (!function_exists('h')) {
-    function h($value): string
-    {
-        return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+function h($value): string {
+    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+}
+
+function money_vnd($value): string {
+    if ($value === null || $value === '') return '-';
+    return '₫' . number_format((float)$value, 0, ',', '.');
+}
+
+function dms_log_query_error(string $sql, Throwable $e): void {
+    $GLOBALS['DMS_QUERY_ERRORS'][] = [
+        'sql' => $sql,
+        'error' => $e->getMessage(),
+    ];
+}
+
+function safe_all(string $sql, array $params = []): array {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        dms_log_query_error($sql, $e);
+        return [];
     }
 }
 
-if (!function_exists('money_vnd')) {
-    function money_vnd($value): string
-    {
-        return '₫' . number_format((float)($value ?? 0), 0, ',', '.');
-    }
-}
-
-if (!function_exists('dms_log_query_error')) {
-    function dms_log_query_error(string $sql, Throwable $e): void
-    {
-        $GLOBALS['DMS_QUERY_ERRORS'][] = [
-            'sql' => $sql,
-            'error' => $e->getMessage(),
-        ];
-    }
-}
-
-if (!function_exists('safe_all')) {
-    function safe_all(string $sql, array $params = []): array
-    {
-        global $pdo;
-        if (!$pdo) return [];
-        try {
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-            return $stmt->fetchAll();
-        } catch (Throwable $e) {
-            dms_log_query_error($sql, $e);
-            return [];
-        }
-    }
-}
-
-if (!function_exists('safe_one')) {
-    function safe_one(string $sql, array $params = [], $default = null)
-    {
-        global $pdo;
-        if (!$pdo) return $default;
-        try {
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($params);
-            $row = $stmt->fetch();
-            if (!$row) return $default;
-            return array_values($row)[0] ?? $default;
-        } catch (Throwable $e) {
-            dms_log_query_error($sql, $e);
-            return $default;
-        }
-    }
-}
-
-if (!function_exists('safe_exec')) {
-    function safe_exec(string $sql, array $params = []): bool
-    {
-        global $pdo;
-        if (!$pdo) return false;
-        try {
-            $stmt = $pdo->prepare($sql);
-            return $stmt->execute($params);
-        } catch (Throwable $e) {
-            dms_log_query_error($sql, $e);
-            return false;
-        }
-    }
-}
-
-if (!function_exists('table_exists')) {
-    function table_exists(string $table): bool
-    {
-        global $pdo;
-        if (!$pdo) return false;
-        try {
-            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :db AND table_name = :table');
-            $stmt->execute([':db' => DB_NAME, ':table' => $table]);
-            return (int)$stmt->fetchColumn() > 0;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-}
-
-if (!function_exists('column_exists')) {
-    function column_exists(string $table, string $column): bool
-    {
-        global $pdo;
-        if (!$pdo) return false;
-        try {
-            $stmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = :db AND table_name = :table AND column_name = :column');
-            $stmt->execute([':db' => DB_NAME, ':table' => $table, ':column' => $column]);
-            return (int)$stmt->fetchColumn() > 0;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-}
-
-if (!function_exists('table_count')) {
-    function table_count(string $table): int
-    {
-        global $pdo;
-        if (!$pdo || !table_exists($table)) return 0;
-        try {
-            return (int)$pdo->query("SELECT COUNT(*) FROM `{$table}`")->fetchColumn();
-        } catch (Throwable $e) {
-            return 0;
-        }
-    }
-}
-
-if (!function_exists('first_existing_value')) {
-    function first_existing_value(array $row, array $keys, $default = '')
-    {
-        foreach ($keys as $key) {
-            if (array_key_exists($key, $row) && $row[$key] !== null && $row[$key] !== '') {
-                return $row[$key];
-            }
-        }
+function safe_one(string $sql, array $params = [], $default = null) {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch(PDO::FETCH_NUM);
+        return $row ? $row[0] : $default;
+    } catch (Throwable $e) {
+        dms_log_query_error($sql, $e);
         return $default;
     }
+}
+
+function safe_exec(string $sql, array $params = []): bool {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare($sql);
+        return $stmt->execute($params);
+    } catch (Throwable $e) {
+        dms_log_query_error($sql, $e);
+        return false;
+    }
+}
+
+function table_exists(string $table): bool {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :db AND table_name = :table'
+        );
+        $stmt->execute([':db' => DB_NAME, ':table' => $table]);
+        return (int)$stmt->fetchColumn() > 0;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function column_exists(string $table, string $column): bool {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = :db AND table_name = :table AND column_name = :column'
+        );
+        $stmt->execute([':db' => DB_NAME, ':table' => $table, ':column' => $column]);
+        return (int)$stmt->fetchColumn() > 0;
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+
+function first_existing_column(string $table, array $candidates, ?string $fallback = null): ?string {
+    foreach ($candidates as $column) {
+        if (column_exists($table, $column)) return $column;
+    }
+    return $fallback;
+}
+
+function soft_delete_condition(string $aliasOrTable = ''): string {
+    $table = $aliasOrTable;
+    $alias = '';
+    if (str_contains($aliasOrTable, ' ')) {
+        [$table, $alias] = explode(' ', $aliasOrTable, 2);
+    }
+    $ref = $alias !== '' ? trim($alias) : trim($table);
+    $realTable = trim($table);
+    return column_exists($realTable, 'IsDeleted') ? "COALESCE($ref.IsDeleted,0)=0" : '1=1';
+}
+
+function table_count(string $table): int {
+    if (!table_exists($table)) return 0;
+    $where = column_exists($table, 'IsDeleted') ? ' WHERE COALESCE(IsDeleted,0)=0' : '';
+    return (int)safe_one("SELECT COUNT(*) FROM `$table`$where", [], 0);
+}
+
+function product_price_expression(string $productAlias = 'p'): string {
+    if (column_exists('Products', 'BasePrice')) return "COALESCE($productAlias.BasePrice,0)";
+    if (column_exists('Products', 'Price')) return "COALESCE($productAlias.Price,0)";
+    if (table_exists('ProductPrices') && column_exists('ProductPrices', 'UnitPrice')) {
+        $ppDelete = column_exists('ProductPrices', 'IsDeleted') ? 'AND COALESCE(pp.IsDeleted,0)=0' : '';
+        return "COALESCE((SELECT pp.UnitPrice FROM ProductPrices pp WHERE pp.ProductID = $productAlias.ProductID $ppDelete ORDER BY pp.CreatedAt DESC LIMIT 1),0)";
+    }
+    return '0';
 }
 ?>

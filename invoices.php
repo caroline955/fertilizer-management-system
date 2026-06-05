@@ -1,48 +1,38 @@
 <?php
 require_once __DIR__ . '/connect.php';
 $pageTitle = 'Invoice Details';
-$pageSubtitle = 'Priority prototype: invoice list, payment history, debt summary and payment transaction';
-
-$q = trim($_GET['q'] ?? '');
-$params = [];
-$where = "i.IsDeleted = 0";
-if ($q !== '') {
-    $where .= " AND (CAST(i.InvoiceID AS CHAR) LIKE :q OR CAST(o.OrderID AS CHAR) LIKE :q OR c.CustomerName LIKE :q)";
-    $params[':q'] = '%' . $q . '%';
-}
+$pageSubtitle = 'Invoice list, linked order, payment history and customer debt summary';
 
 $invoices = safe_all("SELECT
         i.InvoiceID,
         i.OrderID,
         i.IssuedAt,
-        c.CustomerID,
-        c.CustomerName,
-        COALESCE(ins.StatusName, 'Unspecified') AS InvoiceStatus,
         i.TotalAmount,
-        COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p WHERE p.InvoiceID = i.InvoiceID), 0) AS PaidAmount,
-        i.TotalAmount - COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p WHERE p.InvoiceID = i.InvoiceID), 0) AS DueAmount
+        c.CustomerName,
+        COALESCE(st.StatusName, 'Open') AS InvoiceStatus,
+        COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p WHERE p.InvoiceID = i.InvoiceID), 0) AS PaidAmount
     FROM Invoices i
     JOIN Orders o ON o.OrderID = i.OrderID
     JOIN Customers c ON c.CustomerID = o.CustomerID
-    LEFT JOIN InvoiceStatuses ins ON ins.InvoiceStatusID = i.InvoiceStatusID
-    WHERE {$where}
-    ORDER BY i.IssuedAt DESC
-    LIMIT 80", $params);
+    LEFT JOIN InvoiceStatuses st ON st.InvoiceStatusID = i.InvoiceStatusID
+    WHERE i.IsDeleted = 0
+    ORDER BY i.IssuedAt DESC LIMIT 50");
 
-$selectedId = (int)($_GET['invoice_id'] ?? ($invoices[0]['InvoiceID'] ?? 0));
+$selectedId = (int)($_GET['id'] ?? ($invoices[0]['InvoiceID'] ?? 0));
 $selected = null;
-foreach ($invoices as $inv) if ((int)$inv['InvoiceID'] === $selectedId) $selected = $inv;
+foreach ($invoices as $inv) {
+    if ((int)$inv['InvoiceID'] === $selectedId) { $selected = $inv; break; }
+}
 
-$payments = $selectedId ? safe_all("SELECT p.PaymentID, p.CreatedAt, p.AmountPaid, COALESCE(pm.MethodName, 'Unknown') AS MethodName
+$payments = $selected ? safe_all("SELECT p.CreatedAt, COALESCE(pm.MethodName, 'Unknown') AS MethodName, p.AmountPaid
     FROM Payments p LEFT JOIN PaymentMethods pm ON pm.PaymentMethodID = p.PaymentMethodID
-    WHERE p.InvoiceID = :invoice ORDER BY p.CreatedAt DESC", [':invoice' => $selectedId]) : [];
-$methods = safe_all("SELECT PaymentMethodID, MethodName FROM PaymentMethods WHERE IsDeleted = 0 ORDER BY MethodName");
+    WHERE p.InvoiceID = :id ORDER BY p.CreatedAt DESC", [':id' => $selectedId]) : [];
 
-$totalInvoice = 0; $totalPaid = 0; $totalDue = 0;
-foreach ($invoices as $i) { $totalInvoice += (float)$i['TotalAmount']; $totalPaid += (float)$i['PaidAmount']; $totalDue += (float)$i['DueAmount']; }
+$totalDebt = safe_one("SELECT COALESCE(SUM(i.TotalAmount),0) - COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p JOIN Invoices i2 ON i2.InvoiceID=p.InvoiceID WHERE i2.IsDeleted=0),0) FROM Invoices i WHERE i.IsDeleted=0", [], 0);
+$creditCol = table_exists('CreditLimits') ? first_existing_column('CreditLimits', ['MaxLimit','CreditLimit','CreditLimitAmount','LimitAmount','Amount','MaxCredit'], null) : null;
+$totalCredit = $creditCol ? safe_one("SELECT COALESCE(SUM(`$creditCol`),0) FROM CreditLimits WHERE " . (column_exists('CreditLimits','IsDeleted') ? "COALESCE(IsDeleted,0)=0" : "1=1"), [], 0) : 0;
 
-function invoice_badge($status, $due = null) {
-    if ($due !== null && (float)$due <= 0) return 'badge-success';
+function invoice_badge($status) {
     $s = mb_strtolower((string)$status);
     if (str_contains($s, 'paid') || str_contains($s, 'đã')) return 'badge-success';
     if (str_contains($s, 'over') || str_contains($s, 'late') || str_contains($s, 'quá')) return 'badge-danger';
@@ -58,37 +48,76 @@ function invoice_badge($status, $due = null) {
     <div class="main-wrap">
         <?php include __DIR__ . '/includes/topbar.php'; ?>
         <main class="page-content">
-            <?php if (!empty($_GET['msg'])): ?><div class="alert alert-success border-0 rounded-4 shadow-sm mb-4"><i class="fa-solid fa-circle-check me-2"></i>Payment transaction completed and status updated.</div><?php endif; ?>
-
-            <section class="kpi-grid">
-                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div><div class="kpi-label">Invoice Total</div><div class="kpi-value"><?= money_vnd($totalInvoice) ?></div><div class="kpi-foot">Invoices table</div></article>
-                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-money-check-dollar"></i></div><div class="kpi-label">Paid Amount</div><div class="kpi-value"><?= money_vnd($totalPaid) ?></div><div class="kpi-foot">Payments table</div></article>
-                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-scale-balanced"></i></div><div class="kpi-label">Total Debt</div><div class="kpi-value"><?= money_vnd($totalDue) ?></div><div class="kpi-foot">Invoice - Payment</div></article>
-                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-arrow-right-arrow-left"></i></div><div class="kpi-label">Payment Flow</div><div class="kpi-value" style="font-size:1.25rem;">TX 1.8</div><div class="kpi-foot">SELECT FOR UPDATE + COMMIT/ROLLBACK</div></article>
-            </section>
-
-            <section class="toolbar">
-                <form class="filter-form" method="GET" action="invoices.php">
-                    <input class="form-control-dms" type="search" name="q" value="<?= h($q) ?>" placeholder="Search invoice, order, customer..." style="min-width:360px;">
-                    <button class="btn-dms btn-outline-dms" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
-                    <?php if ($q !== ''): ?><a class="btn-dms btn-outline-dms" href="invoices.php">Clear</a><?php endif; ?>
-                </form>
-                <?php if ($selected): ?><button class="btn-dms btn-primary-dms" data-bs-toggle="modal" data-bs-target="#paymentModal"><i class="fa-solid fa-plus"></i> Add Payment</button><?php endif; ?>
-            </section>
-
             <section class="grid-2">
-                <div class="panel"><div class="panel-header"><h3 class="panel-title">Invoice List</h3><span class="badge-dms badge-info">Transaction 1.8 ready</span></div><div class="table-wrap"><table class="table-dms"><thead><tr><th>Invoice</th><th>Order</th><th>Customer</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody><?php if ($invoices): foreach ($invoices as $i): ?><tr><td><a href="invoices.php?invoice_id=<?= h($i['InvoiceID']) ?>"><strong>#INV-<?= h($i['InvoiceID']) ?></strong></a><br><small class="text-muted"><?= h(date('d/m/Y', strtotime($i['IssuedAt']))) ?></small></td><td><a href="orders.php?q=<?= h($i['OrderID']) ?>">#ORD-<?= h($i['OrderID']) ?></a></td><td><a href="customers.php?q=<?= urlencode($i['CustomerName']) ?>"><?= h($i['CustomerName']) ?></a></td><td><?= money_vnd($i['TotalAmount']) ?></td><td><?= money_vnd($i['PaidAmount']) ?></td><td><strong><?= money_vnd($i['DueAmount']) ?></strong></td><td><span class="badge-dms <?= invoice_badge($i['InvoiceStatus'], $i['DueAmount']) ?>"><?= (float)$i['DueAmount'] <= 0 ? 'Paid' : h($i['InvoiceStatus']) ?></span></td></tr><?php endforeach; else: ?><tr><td colspan="7" class="empty-state">Chưa có dữ liệu hóa đơn.</td></tr><?php endif; ?></tbody></table></div></div>
+                <div class="panel">
+                    <div class="panel-header"><h3 class="panel-title">Invoice List</h3><span class="badge-dms badge-muted">Payments</span></div>
+                    <div class="table-wrap">
+                        <table class="table-dms">
+                            <thead><tr><th>Invoice</th><th>Linked Order</th><th>Customer</th><th>Invoice Total</th><th>Paid</th><th>Status</th></tr></thead>
+                            <tbody>
+                            <?php if ($invoices): foreach ($invoices as $i): ?>
+                                <tr>
+                                    <td><a href="invoices.php?id=<?= h($i['InvoiceID']) ?>"><strong>#INV-<?= h($i['InvoiceID']) ?></strong></a><br><small class="text-muted"><?= h(date('d/m/Y', strtotime($i['IssuedAt']))) ?></small></td>
+                                    <td>#ORD-<?= h($i['OrderID']) ?></td>
+                                    <td><?= h($i['CustomerName']) ?></td>
+                                    <td><strong><?= money_vnd($i['TotalAmount']) ?></strong></td>
+                                    <td><?= money_vnd($i['PaidAmount']) ?></td>
+                                    <td><span class="badge-dms <?= invoice_badge($i['InvoiceStatus']) ?>"><?= h($i['InvoiceStatus']) ?></span></td>
+                                </tr>
+                            <?php endforeach; else: ?>
+                                <tr><td colspan="6" class="empty-state">Chưa có dữ liệu hóa đơn.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
 
-                <div class="panel"><div class="panel-header"><h3 class="panel-title">Invoice Details</h3><span class="badge-dms badge-muted">Payment History</span></div><div class="panel-body"><?php if ($selected): ?><div class="notice-list"><div class="notice-item"><span class="notice-dot"></span><div><strong>Invoice #INV-<?= h($selected['InvoiceID']) ?></strong><br><small class="text-muted">Linked order: #ORD-<?= h($selected['OrderID']) ?> · <?= h($selected['CustomerName']) ?></small></div></div><div class="notice-item warning"><span class="notice-dot"></span><div><strong>Invoice Total</strong><br><?= money_vnd($selected['TotalAmount']) ?></div></div><div class="notice-item"><span class="notice-dot"></span><div><strong>Paid / Due</strong><br><?= money_vnd($selected['PaidAmount']) ?> paid · <?= money_vnd($selected['DueAmount']) ?> due</div></div></div><hr><h6 class="fw-bold">Payment History</h6><div class="notice-list"><?php if ($payments): foreach ($payments as $p): ?><div class="notice-item"><span class="notice-dot"></span><div><strong><?= money_vnd($p['AmountPaid']) ?></strong><br><small class="text-muted"><?= h($p['MethodName']) ?> · <?= h(date('d/m/Y H:i', strtotime($p['CreatedAt']))) ?></small></div></div><?php endforeach; else: ?><div class="empty-state">Chưa có thanh toán.</div><?php endif; ?></div><?php else: ?><div class="empty-state">Chưa có hóa đơn để hiển thị.</div><?php endif; ?></div></div>
+                <div class="panel">
+                    <div class="panel-header"><h3 class="panel-title">Invoice Details</h3><span class="badge-dms badge-info">Debt Summary</span></div>
+                    <div class="panel-body">
+                        <?php if ($selected):
+                            $due = (float)$selected['TotalAmount'] - (float)$selected['PaidAmount'];
+                        ?>
+                            <div class="notice-list">
+                                <div class="notice-item"><span class="notice-dot"></span><div><strong>Invoice #INV-<?= h($selected['InvoiceID']) ?></strong><br><small class="text-muted">LINKED ORDER: #ORD-<?= h($selected['OrderID']) ?></small></div></div>
+                                <div class="kpi-card"><div class="kpi-label">Customer</div><div class="fw-bold mt-2"><?= h($selected['CustomerName']) ?></div></div>
+                                <div class="kpi-card"><div class="kpi-label">Payment Due</div><div class="kpi-value"><?= money_vnd($due) ?></div></div>
+                                <div class="kpi-card"><div class="kpi-label">Invoice Total</div><div class="kpi-value"><?= money_vnd($selected['TotalAmount']) ?></div></div>
+                            </div>
+                        <?php else: ?>
+                            <div class="empty-state">Chọn một hóa đơn để xem chi tiết.</div>
+                        <?php endif; ?>
+                    </div>
+                </div>
             </section>
-            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?><section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div><?php endforeach; ?></div></section><?php endif; ?>
+
+            <section class="grid-2 mt-4">
+                <div class="panel">
+                    <div class="panel-header"><h3 class="panel-title">Payment History</h3></div>
+                    <div class="table-wrap">
+                        <table class="table-dms">
+                            <thead><tr><th>Date</th><th>Method</th><th>Amount</th><th>Notes</th></tr></thead>
+                            <tbody>
+                            <?php if ($payments): foreach ($payments as $p): ?>
+                                <tr><td><?= h(date('d/m/Y H:i', strtotime($p['CreatedAt']))) ?></td><td><?= h($p['MethodName']) ?></td><td><strong><?= money_vnd($p['AmountPaid']) ?></strong></td><td>Recorded payment</td></tr>
+                            <?php endforeach; else: ?>
+                                <tr><td colspan="4" class="empty-state">Chưa có lịch sử thanh toán cho hóa đơn này.</td></tr>
+                            <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panel-header"><h3 class="panel-title">Customer Total Debt</h3></div>
+                    <div class="panel-body notice-list">
+                        <div class="kpi-card"><div class="kpi-label">Credit Limit</div><div class="kpi-value"><?= money_vnd($totalCredit) ?></div></div>
+                        <div class="kpi-card"><div class="kpi-label">Total Debt</div><div class="kpi-value"><?= money_vnd($totalDebt) ?></div></div>
+                    </div>
+                </div>
+            </section>
         </main>
     </div>
 </div>
-
-<?php if ($selected): ?>
-<div class="modal fade" id="paymentModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form action="process_payment.php" method="POST"><div class="modal-header"><h5 class="modal-title"><i class="fa-solid fa-money-check-dollar text-success me-2"></i>Add Payment <span class="badge-dms badge-info">Transaction 1.8</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="hidden" name="invoice_id" value="<?= h($selected['InvoiceID']) ?>"><div class="mb-3"><label class="form-label">Amount</label><input class="form-control-dms w-100" type="number" name="amount" min="1" max="<?= h(max(1, (float)$selected['DueAmount'])) ?>" value="<?= h(max(1, (float)$selected['DueAmount'])) ?>" required></div><div class="mb-3"><label class="form-label">Payment Method</label><select class="form-select-dms w-100" name="payment_method_id"><option value="">Unknown</option><?php foreach ($methods as $m): ?><option value="<?= h($m['PaymentMethodID']) ?>"><?= h($m['MethodName']) ?></option><?php endforeach; ?></select></div><div class="alert alert-info rounded-4 border-0 mb-0">Hệ thống sẽ khóa invoice bằng FOR UPDATE, ghi Payments, cập nhật trạng thái nếu đã thanh toán đủ và ghi AuditTrails.</div></div><div class="modal-footer"><button class="btn-dms btn-outline-dms" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn-dms btn-primary-dms" type="submit">Save Payment</button></div></form></div></div></div>
-<?php endif; ?>
 <?php include __DIR__ . '/includes/scripts.php'; ?>
 </body>
 </html>

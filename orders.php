@@ -41,10 +41,14 @@ $orders = safe_all("SELECT
     LIMIT 80", $params);
 
 $customers = safe_all("SELECT CustomerID, CustomerName FROM Customers WHERE IsDeleted = 0 ORDER BY CustomerName LIMIT 200");
-$salesReps = safe_all("SELECT UserID, COALESCE(FullName, Username) AS FullName FROM Users WHERE IsDeleted = 0 ORDER BY FullName LIMIT 200");
-$orderStatuses = safe_all("SELECT OrderStatusID, StatusName FROM OrderStatuses WHERE IsDeleted = 0 ORDER BY OrderStatusID");
-$paymentStatuses = safe_all("SELECT PaymentStatusID, StatusName FROM PaymentStatuses WHERE IsDeleted = 0 ORDER BY PaymentStatusID");
-$products = safe_all("SELECT ProductID, ProductName, BasePrice FROM Products WHERE IsDeleted = 0 ORDER BY ProductName LIMIT 200");
+$userNameExpr = column_exists('Users', 'FullName') ? 'COALESCE(FullName, Username)' : 'Username';
+$userWhere = column_exists('Users', 'IsDeleted') ? 'WHERE COALESCE(IsDeleted,0)=0' : '';
+$salesReps = table_exists('Users') ? safe_all("SELECT UserID, $userNameExpr AS FullName FROM Users $userWhere ORDER BY FullName LIMIT 200") : [];
+$orderStatuses = table_exists('OrderStatuses') ? safe_all("SELECT OrderStatusID, StatusName FROM OrderStatuses WHERE " . (column_exists('OrderStatuses','IsDeleted') ? "COALESCE(IsDeleted,0)=0" : "1=1") . " ORDER BY OrderStatusID") : [];
+$paymentStatuses = table_exists('PaymentStatuses') ? safe_all("SELECT PaymentStatusID, StatusName FROM PaymentStatuses WHERE " . (column_exists('PaymentStatuses','IsDeleted') ? "COALESCE(IsDeleted,0)=0" : "1=1") . " ORDER BY PaymentStatusID") : [];
+$productPriceExpr = product_price_expression('p');
+$products = table_exists('Products') ? safe_all("SELECT p.ProductID, p.ProductName, $productPriceExpr AS BasePrice FROM Products p WHERE " . (column_exists('Products','IsDeleted') ? "COALESCE(p.IsDeleted,0)=0" : "1=1") . " ORDER BY p.ProductName LIMIT 200") : [];
+
 
 $totalOrders = count($orders);
 $totalAmount = 0;

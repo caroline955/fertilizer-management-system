@@ -1,104 +1,107 @@
 <?php
 require_once __DIR__ . '/connect.php';
+
+if (!function_exists('h')) {
+    function h($value): string {
+        return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
+    }
+}
+if (!function_exists('money_vnd')) {
+    function money_vnd($value): string {
+        if ($value === null || $value === '') return '-';
+        return '₫' . number_format((float)$value, 0, ',', '.');
+    }
+}
+if (!function_exists('safe_all')) {
+    function safe_all(string $sql, array $params = []): array {
+        global $pdo;
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            $GLOBALS['DMS_QUERY_ERRORS'][] = $e->getMessage();
+            return [];
+        }
+    }
+}
+if (!function_exists('safe_one')) {
+    function safe_one(string $sql, array $params = [], $default = null) {
+        global $pdo;
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $row = $stmt->fetch(PDO::FETCH_NUM);
+            return $row ? $row[0] : $default;
+        } catch (Throwable $e) {
+            $GLOBALS['DMS_QUERY_ERRORS'][] = $e->getMessage();
+            return $default;
+        }
+    }
+}
+if (!function_exists('column_exists')) {
+    function column_exists(string $table, string $column): bool {
+        global $pdo;
+        try {
+            $db = defined('DB_NAME') ? DB_NAME : (safe_one('SELECT DATABASE()', [], ''));
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = :db AND table_name = :table AND column_name = :column");
+            $stmt->execute([':db' => $db, ':table' => $table, ':column' => $column]);
+            return (int)$stmt->fetchColumn() > 0;
+        } catch (Throwable $e) { return false; }
+    }
+}
+if (!function_exists('table_exists')) {
+    function table_exists(string $table): bool {
+        global $pdo;
+        try {
+            $db = defined('DB_NAME') ? DB_NAME : (safe_one('SELECT DATABASE()', [], ''));
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :db AND table_name = :table");
+            $stmt->execute([':db' => $db, ':table' => $table]);
+            return (int)$stmt->fetchColumn() > 0;
+        } catch (Throwable $e) { return false; }
+    }
+}
+
 $pageTitle = 'Products';
-$pageSubtitle = 'Product catalog and base price management - connected directly from MySQL';
+$pageSubtitle = 'Product catalog and category management';
+$GLOBALS['DMS_QUERY_ERRORS'] = [];
 
-function dms_first_col(string $table, array $columns): ?string {
-    foreach ($columns as $col) {
-        if (function_exists('column_exists') && column_exists($table, $col)) return $col;
-    }
-    return null;
-}
+$search = trim($_GET['q'] ?? '');
 
-function dms_bt(?string $identifier): string {
-    return '`' . str_replace('`', '``', (string)$identifier) . '`';
-}
+// Schema thật của bạn: Products(ProductID, ProductName, SKU, CategoryID, Unit, IsDeleted...)
+$codeColumn = column_exists('Products', 'SKU') ? 'SKU' : (column_exists('Products', 'ERPProductCode') ? 'ERPProductCode' : 'ProductID');
+$unitColumn = column_exists('Products', 'Unit') ? 'Unit' : null;
+$priceColumn = column_exists('Products', 'BasePrice') ? 'BasePrice' : (column_exists('Products', 'Price') ? 'Price' : null);
 
-$q = trim($_GET['q'] ?? '');
+$priceSelect = $priceColumn ? "p.`$priceColumn` AS BasePrice" : "NULL AS BasePrice";
+$unitSelect = $unitColumn ? "p.`$unitColumn` AS Unit" : "'-' AS Unit";
+
+$where = "WHERE COALESCE(p.IsDeleted, 0) = 0";
 $params = [];
-$products = [];
-$productCount = table_exists('Products') ? table_count('Products') : 0;
-$productQueryNote = '';
-
-if (table_exists('Products')) {
-    $pIdCol = dms_first_col('Products', ['ProductID', 'ProductId', 'product_id', 'ID', 'Id', 'id']);
-    $pNameCol = dms_first_col('Products', ['ProductName', 'Name', 'product_name', 'name']);
-    $pCodeCol = dms_first_col('Products', ['ERPProductCode', 'ProductCode', 'SKU', 'Code', 'ERPCode', 'product_code']);
-    $pPriceCol = dms_first_col('Products', ['BasePrice', 'Price', 'UnitPrice', 'SellingPrice', 'ListPrice']);
-    $pCategoryIdCol = dms_first_col('Products', ['CategoryID', 'CategoryId', 'category_id']);
-    $pCategoryTextCol = dms_first_col('Products', ['CategoryName', 'Category', 'ProductCategory']);
-    $pDeletedCol = dms_first_col('Products', ['IsDeleted', 'Deleted', 'is_deleted']);
-
-    if (!$pIdCol || !$pNameCol) {
-        $productQueryNote = 'Products table exists but ProductID/ProductName column cannot be detected.';
-    } else {
-        $idExpr = 'p.' . dms_bt($pIdCol);
-        $nameExpr = 'p.' . dms_bt($pNameCol);
-        $codeExpr = $pCodeCol ? 'p.' . dms_bt($pCodeCol) : "''";
-        $priceExpr = $pPriceCol ? 'p.' . dms_bt($pPriceCol) : '0';
-
-        $joinCategory = '';
-        $catExpr = "'General'";
-        $categorySearchExprs = [];
-        if ($pCategoryIdCol && table_exists('Categories')) {
-            $cIdCol = dms_first_col('Categories', ['CategoryID', 'CategoryId', 'category_id', 'ID', 'Id', 'id']);
-            $cNameCol = dms_first_col('Categories', ['CategoryName', 'Name', 'category_name', 'name']);
-            $cDeletedCol = dms_first_col('Categories', ['IsDeleted', 'Deleted', 'is_deleted']);
-            if ($cIdCol && $cNameCol) {
-                $joinCategory = ' LEFT JOIN Categories c ON c.' . dms_bt($cIdCol) . ' = p.' . dms_bt($pCategoryIdCol);
-                if ($cDeletedCol) $joinCategory .= ' AND COALESCE(c.' . dms_bt($cDeletedCol) . ',0)=0';
-                $catExpr = 'COALESCE(c.' . dms_bt($cNameCol) . ", 'General')";
-                $categorySearchExprs[] = 'c.' . dms_bt($cNameCol);
-            }
-        } elseif ($pCategoryTextCol) {
-            $catExpr = 'COALESCE(p.' . dms_bt($pCategoryTextCol) . ", 'General')";
-            $categorySearchExprs[] = 'p.' . dms_bt($pCategoryTextCol);
-        }
-
-        $joinSales = '';
-        $soldExpr = '0';
-        $revenueExpr = '0';
-        if (table_exists('OrderDetails')) {
-            $odProductIdCol = dms_first_col('OrderDetails', ['ProductID', 'ProductId', 'product_id']);
-            $odQtyCol = dms_first_col('OrderDetails', ['Quantity', 'Qty', 'quantity']);
-            $odPriceCol = dms_first_col('OrderDetails', ['UnitPrice', 'Price', 'SellingPrice', 'unit_price']);
-            $odDeletedCol = dms_first_col('OrderDetails', ['IsDeleted', 'Deleted', 'is_deleted']);
-            if ($odProductIdCol && $odQtyCol) {
-                $joinSales = ' LEFT JOIN OrderDetails od ON od.' . dms_bt($odProductIdCol) . ' = ' . $idExpr;
-                if ($odDeletedCol) $joinSales .= ' AND COALESCE(od.' . dms_bt($odDeletedCol) . ',0)=0';
-                $soldExpr = 'COALESCE(SUM(od.' . dms_bt($odQtyCol) . '),0)';
-                $linePriceExpr = $odPriceCol ? 'od.' . dms_bt($odPriceCol) : $priceExpr;
-                $revenueExpr = 'COALESCE(SUM(od.' . dms_bt($odQtyCol) . ' * ' . $linePriceExpr . '),0)';
-            }
-        }
-
-        $where = '1=1';
-        if ($pDeletedCol) $where .= ' AND COALESCE(p.' . dms_bt($pDeletedCol) . ',0)=0';
-        if ($q !== '') {
-            $searchParts = [$nameExpr];
-            if ($pCodeCol) $searchParts[] = $codeExpr;
-            foreach ($categorySearchExprs as $expr) $searchParts[] = $expr;
-            $where .= ' AND (' . implode(' LIKE :q OR ', $searchParts) . ' LIKE :q)';
-            $params[':q'] = '%' . $q . '%';
-        }
-
-        $products = safe_all("SELECT
-                {$idExpr} AS ProductID,
-                {$nameExpr} AS ProductName,
-                {$codeExpr} AS ERPProductCode,
-                {$priceExpr} AS BasePrice,
-                {$catExpr} AS CategoryName,
-                {$soldExpr} AS SoldQuantity,
-                {$revenueExpr} AS SalesRevenue
-            FROM Products p
-            {$joinCategory}
-            {$joinSales}
-            WHERE {$where}
-            GROUP BY {$idExpr}, {$nameExpr}, {$codeExpr}, {$priceExpr}, {$catExpr}
-            ORDER BY {$nameExpr} ASC
-            LIMIT 200", $params);
-    }
+if ($search !== '') {
+    $where .= " AND (p.ProductName LIKE :kw OR p.`$codeColumn` LIKE :kw OR c.CategoryName LIKE :kw)";
+    $params[':kw'] = '%' . $search . '%';
 }
+
+$products = safe_all(" 
+    SELECT
+        p.ProductID,
+        p.ProductName,
+        p.`$codeColumn` AS ProductCode,
+        $unitSelect,
+        $priceSelect,
+        COALESCE(c.CategoryName, 'General') AS CategoryName
+    FROM Products p
+    LEFT JOIN Categories c
+        ON c.CategoryID = p.CategoryID
+        AND COALESCE(c.IsDeleted, 0) = 0
+    $where
+    ORDER BY p.ProductName ASC
+    LIMIT 200
+", $params);
+
+$totalProducts = safe_one("SELECT COUNT(*) FROM Products WHERE COALESCE(IsDeleted, 0) = 0", [], 0);
+$totalCategories = table_exists('Categories') ? safe_one("SELECT COUNT(*) FROM Categories WHERE COALESCE(IsDeleted, 0) = 0", [], 0) : 0;
 ?>
 <!DOCTYPE html>
 <html lang="vi">
@@ -109,57 +112,73 @@ if (table_exists('Products')) {
     <div class="main-wrap">
         <?php include __DIR__ . '/includes/topbar.php'; ?>
         <main class="page-content">
-            <section class="toolbar">
-                <form class="filter-form" method="GET" action="products.php">
-                    <input class="form-control-dms" name="q" value="<?= h($q) ?>" placeholder="Search product, ERP code, category..." style="min-width:360px;">
-                    <button class="btn-dms btn-outline-dms" type="submit"><i class="fa-solid fa-search"></i> Search</button>
-                    <?php if ($q !== ''): ?><a class="btn-dms btn-outline-dms" href="products.php">Clear</a><?php endif; ?>
-                </form>
-                <a class="btn-dms btn-outline-dms" href="inventory.php"><i class="fa-solid fa-boxes-stacked"></i> View Inventory</a>
-            </section>
+            <div class="kpi-grid two mb-4">
+                <a class="kpi-card" href="products.php">
+                    <div class="kpi-icon"><i class="fa-solid fa-seedling"></i></div>
+                    <div class="kpi-label">Products</div>
+                    <div class="kpi-value"><?= number_format((int)$totalProducts) ?></div>
+                    <div class="kpi-note">Read from Products table</div>
+                </a>
+                <a class="kpi-card" href="products.php">
+                    <div class="kpi-icon"><i class="fa-solid fa-layer-group"></i></div>
+                    <div class="kpi-label">Categories</div>
+                    <div class="kpi-value"><?= number_format((int)$totalCategories) ?></div>
+                    <div class="kpi-note">Read from Categories table</div>
+                </a>
+            </div>
+
+            <form class="toolbar" method="GET" action="products.php">
+                <input class="input-dms" name="q" value="<?= h($search) ?>" placeholder="Search product, SKU, category...">
+                <button class="btn-dms" type="submit"><i class="fa-solid fa-search"></i> Search</button>
+                <a class="btn-dms" href="inventory.php"><i class="fa-solid fa-boxes-stacked"></i> View Inventory</a>
+            </form>
+
+            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?>
+                <div class="alert-card warning mb-3">
+                    <strong>SQL debug:</strong> <?= h(implode(' | ', $GLOBALS['DMS_QUERY_ERRORS'])) ?>
+                </div>
+            <?php endif; ?>
 
             <section class="panel">
                 <div class="panel-header">
-                    <h3 class="panel-title">Products / Categories <span class="badge-dms badge-info"><?= number_format((float)$productCount) ?> rows in Products</span></h3>
-                    <button class="btn-dms btn-primary-dms" type="button"><i class="fa-solid fa-plus"></i> Add Product</button>
+                    <h3 class="panel-title">Products / Categories</h3>
+                    <a class="btn-dms btn-primary-dms" href="inventory.php"><i class="fa-solid fa-plus"></i> Manage Stock</a>
                 </div>
                 <div class="table-wrap">
                     <table class="table-dms">
-                        <thead><tr><th>Product</th><th>ERP Code</th><th>Category</th><th>Base Price</th><th>Sold Qty</th><th>Revenue</th><th>Status</th></tr></thead>
-                        <tbody>
-                        <?php if ($products): foreach ($products as $p): ?>
+                        <thead>
                             <tr>
-                                <td><strong><?= h($p['ProductName']) ?></strong></td>
-                                <td><?= h($p['ERPProductCode'] ?: '-') ?></td>
-                                <td><?= h($p['CategoryName'] ?: 'General') ?></td>
-                                <td><strong><?= money_vnd($p['BasePrice']) ?></strong></td>
-                                <td><?= number_format((float)$p['SoldQuantity']) ?></td>
-                                <td><?= money_vnd($p['SalesRevenue']) ?></td>
-                                <td><span class="badge-dms badge-success">Active</span></td>
+                                <th>Product</th>
+                                <th>SKU</th>
+                                <th>Category</th>
+                                <th>Unit</th>
+                                <th>Base Price</th>
+                                <th>Status</th>
                             </tr>
-                        <?php endforeach; else: ?>
-                            <tr><td colspan="7" class="empty-state">
-                                Không có dữ liệu sản phẩm để hiển thị.
-                                <?php if (!table_exists('Products')): ?> Bảng Products chưa tồn tại trong database.<?php endif; ?>
-                                <?php if ($productCount === 0 && table_exists('Products')): ?> Bảng Products đang có 0 dòng, cần import INSERT data cho Products.<?php endif; ?>
-                                <?= h($productQueryNote) ?>
-                            </td></tr>
+                        </thead>
+                        <tbody>
+                        <?php if (!empty($products)): ?>
+                            <?php foreach ($products as $p): ?>
+                                <tr>
+                                    <td><strong><?= h($p['ProductName']) ?></strong></td>
+                                    <td><?= h($p['ProductCode']) ?></td>
+                                    <td><?= h($p['CategoryName']) ?></td>
+                                    <td><?= h($p['Unit']) ?></td>
+                                    <td><strong><?= $p['BasePrice'] === null ? '-' : money_vnd($p['BasePrice']) ?></strong></td>
+                                    <td><span class="badge-dms badge-success">Active</span></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <tr>
+                                <td colspan="6" class="empty-state">
+                                    Không có dữ liệu sản phẩm. Kiểm tra bằng SQL: <code>SELECT COUNT(*) FROM Products;</code>
+                                </td>
+                            </tr>
                         <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
             </section>
-
-            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?>
-                <section class="panel mt-4">
-                    <div class="panel-header"><h3 class="panel-title">Query errors</h3><a class="badge-dms badge-warning text-decoration-none" href="db_check.php">Check DB structure</a></div>
-                    <div class="panel-body notice-list">
-                        <?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 6) as $err): ?>
-                            <div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div>
-                        <?php endforeach; ?>
-                    </div>
-                </section>
-            <?php endif; ?>
         </main>
     </div>
 </div>

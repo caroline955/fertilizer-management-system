@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/connect.php';
 $pageTitle = 'Customer Management';
-$pageSubtitle = 'Priority prototype: customer list, revenue by customer, current debt and credit-risk analysis';
+$pageSubtitle = 'Customer list, credit limit, current debt and credit-risk analysis';
+$GLOBALS['DMS_QUERY_ERRORS'] = [];
 
 if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'delete') {
     safe_exec("UPDATE Customers SET IsDeleted = 1, UpdatedAt = NOW() WHERE CustomerID = :id", [':id' => (int)$_GET['id']]);
@@ -9,61 +10,91 @@ if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'delete') {
     exit();
 }
 
+$nameCol = first_existing_column('Customers', ['CustomerName', 'Name', 'FullName'], 'CustomerName');
+$phoneCol = first_existing_column('Customers', ['Phone', 'PhoneNumber', 'ContactPhone'], null);
+$addressCol = first_existing_column('Customers', ['Address', 'CustomerAddress'], null);
+$createdCol = first_existing_column('Customers', ['CreatedAt', 'CreatedDate', 'JoinDate'], null);
+
 $q = trim($_GET['q'] ?? '');
 $params = [];
-$where = "c.IsDeleted = 0";
+$where = column_exists('Customers', 'IsDeleted') ? "COALESCE(c.IsDeleted,0)=0" : "1=1";
 if ($q !== '') {
-    $where .= " AND (c.CustomerName LIKE :q OR c.Phone LIKE :q OR c.Address LIKE :q)";
+    $searchFields = ["c.`$nameCol` LIKE :q"];
+    if ($phoneCol) $searchFields[] = "c.`$phoneCol` LIKE :q";
+    if ($addressCol) $searchFields[] = "c.`$addressCol` LIKE :q";
+    $where .= ' AND (' . implode(' OR ', $searchFields) . ')';
     $params[':q'] = '%' . $q . '%';
 }
 
-// QUERY 4.1 + VIEW 4.4 - Customer revenue, credit limit and debt risk
+$phoneSelect = $phoneCol ? "c.`$phoneCol` AS Phone" : "NULL AS Phone";
+$addressSelect = $addressCol ? "c.`$addressCol` AS Address" : "NULL AS Address";
+$createdSelect = $createdCol ? "c.`$createdCol` AS CreatedAt" : "NULL AS CreatedAt";
+
 $customers = safe_all("SELECT
         c.CustomerID,
-        c.CustomerName,
-        c.Phone,
-        c.Address,
-        c.CreatedAt,
-        COALESCE(cl.MaxLimit, 0) AS CreditLimit,
-        COUNT(DISTINCT o.OrderID) AS OrderCount,
-        COALESCE(SUM(i.TotalAmount), 0) AS InvoiceAmount,
-        COALESCE((SELECT SUM(p.AmountPaid)
-                  FROM Payments p
-                  JOIN Invoices ip ON ip.InvoiceID = p.InvoiceID
-                  JOIN Orders op ON op.OrderID = ip.OrderID
-                  WHERE op.CustomerID = c.CustomerID AND ip.IsDeleted = 0), 0) AS PaidAmount,
-        COALESCE(SUM(i.TotalAmount), 0) - COALESCE((SELECT SUM(p.AmountPaid)
-                  FROM Payments p
-                  JOIN Invoices ip ON ip.InvoiceID = p.InvoiceID
-                  JOIN Orders op ON op.OrderID = ip.OrderID
-                  WHERE op.CustomerID = c.CustomerID AND ip.IsDeleted = 0), 0) AS CurrentDebt,
-        CASE
-            WHEN COALESCE(cl.MaxLimit, 0) = 0 THEN 'No Limit'
-            WHEN (COALESCE(SUM(i.TotalAmount), 0) - COALESCE((SELECT SUM(p.AmountPaid)
-                  FROM Payments p JOIN Invoices ip ON ip.InvoiceID = p.InvoiceID JOIN Orders op ON op.OrderID = ip.OrderID
-                  WHERE op.CustomerID = c.CustomerID AND ip.IsDeleted = 0), 0)) > COALESCE(cl.MaxLimit, 0) THEN 'Over Limit'
-            WHEN (COALESCE(SUM(i.TotalAmount), 0) - COALESCE((SELECT SUM(p.AmountPaid)
-                  FROM Payments p JOIN Invoices ip ON ip.InvoiceID = p.InvoiceID JOIN Orders op ON op.OrderID = ip.OrderID
-                  WHERE op.CustomerID = c.CustomerID AND ip.IsDeleted = 0), 0)) >= COALESCE(cl.MaxLimit, 0) * 0.8 THEN 'Near Limit'
-            ELSE 'Good'
-        END AS CreditStatus
+        c.`$nameCol` AS CustomerName,
+        $phoneSelect,
+        $addressSelect,
+        $createdSelect
     FROM Customers c
-    LEFT JOIN CreditLimits cl ON cl.CustomerID = c.CustomerID AND cl.IsDeleted = 0
-    LEFT JOIN Orders o ON o.CustomerID = c.CustomerID AND o.IsDeleted = 0
-    LEFT JOIN Invoices i ON i.OrderID = o.OrderID AND i.IsDeleted = 0
-    WHERE {$where}
-    GROUP BY c.CustomerID, c.CustomerName, c.Phone, c.Address, c.CreatedAt, cl.MaxLimit
-    ORDER BY CurrentDebt DESC, c.CustomerID DESC
+    WHERE $where
+    ORDER BY c.CustomerID DESC
     LIMIT 100", $params);
 
-$totalCustomers = safe_one("SELECT COUNT(*) FROM Customers WHERE IsDeleted = 0", [], 0);
-$totalCredit = safe_one("SELECT COALESCE(SUM(MaxLimit),0) FROM CreditLimits WHERE IsDeleted = 0", [], 0);
-$totalDebt = 0;
+$creditCol = table_exists('CreditLimits') ? first_existing_column('CreditLimits', ['MaxLimit', 'CreditLimit', 'CreditLimitAmount', 'LimitAmount', 'Amount', 'MaxCredit'], null) : null;
+$creditCustomerCol = table_exists('CreditLimits') ? first_existing_column('CreditLimits', ['CustomerID', 'CustomerId'], 'CustomerID') : null;
+$paymentAmountCol = table_exists('Payments') ? first_existing_column('Payments', ['AmountPaid', 'PaymentAmount', 'Amount', 'PaidAmount'], null) : null;
+$invoiceTotalCol = table_exists('Invoices') ? first_existing_column('Invoices', ['TotalAmount', 'InvoiceTotal', 'Amount'], null) : null;
+
+function get_customer_credit_limit(int $customerId, ?string $creditCol, ?string $creditCustomerCol): float {
+    if (!$creditCol || !$creditCustomerCol || !table_exists('CreditLimits')) return 0.0;
+    $isDel = column_exists('CreditLimits', 'IsDeleted') ? 'AND COALESCE(IsDeleted,0)=0' : '';
+    return (float)safe_one("SELECT COALESCE(`$creditCol`,0) FROM CreditLimits WHERE `$creditCustomerCol` = :id $isDel ORDER BY 1 DESC LIMIT 1", [':id' => $customerId], 0);
+}
+
+function get_customer_order_count(int $customerId): int {
+    if (!table_exists('Orders') || !column_exists('Orders', 'CustomerID')) return 0;
+    $isDel = column_exists('Orders', 'IsDeleted') ? 'AND COALESCE(IsDeleted,0)=0' : '';
+    return (int)safe_one("SELECT COUNT(*) FROM Orders WHERE CustomerID = :id $isDel", [':id' => $customerId], 0);
+}
+
+function get_customer_debt(int $customerId, ?string $invoiceTotalCol, ?string $paymentAmountCol): float {
+    if (!table_exists('Orders') || !table_exists('Invoices') || !$invoiceTotalCol) return 0.0;
+    $orderDel = column_exists('Orders', 'IsDeleted') ? 'AND COALESCE(o.IsDeleted,0)=0' : '';
+    $invoiceDel = column_exists('Invoices', 'IsDeleted') ? 'AND COALESCE(i.IsDeleted,0)=0' : '';
+    $invoiceAmount = (float)safe_one("SELECT COALESCE(SUM(i.`$invoiceTotalCol`),0)
+        FROM Invoices i JOIN Orders o ON o.OrderID = i.OrderID
+        WHERE o.CustomerID = :id $orderDel $invoiceDel", [':id' => $customerId], 0);
+
+    $paidAmount = 0.0;
+    if (table_exists('Payments') && $paymentAmountCol) {
+        $paidAmount = (float)safe_one("SELECT COALESCE(SUM(p.`$paymentAmountCol`),0)
+            FROM Payments p
+            JOIN Invoices i ON i.InvoiceID = p.InvoiceID
+            JOIN Orders o ON o.OrderID = i.OrderID
+            WHERE o.CustomerID = :id $orderDel $invoiceDel", [':id' => $customerId], 0);
+    }
+    return max(0, $invoiceAmount - $paidAmount);
+}
+
+$totalCredit = 0.0;
+$totalDebt = 0.0;
 $overLimit = 0;
-foreach ($customers as $c) {
+foreach ($customers as &$c) {
+    $c['CreditLimit'] = get_customer_credit_limit((int)$c['CustomerID'], $creditCol, $creditCustomerCol);
+    $c['OrderCount'] = get_customer_order_count((int)$c['CustomerID']);
+    $c['CurrentDebt'] = get_customer_debt((int)$c['CustomerID'], $invoiceTotalCol, $paymentAmountCol);
+    if ((float)$c['CreditLimit'] <= 0) $c['CreditStatus'] = 'No Limit';
+    elseif ((float)$c['CurrentDebt'] > (float)$c['CreditLimit']) $c['CreditStatus'] = 'Over Limit';
+    elseif ((float)$c['CurrentDebt'] >= (float)$c['CreditLimit'] * 0.8) $c['CreditStatus'] = 'Near Limit';
+    else $c['CreditStatus'] = 'Good';
+    $totalCredit += (float)$c['CreditLimit'];
     $totalDebt += (float)$c['CurrentDebt'];
     if ($c['CreditStatus'] === 'Over Limit') $overLimit++;
 }
+unset($c);
+
+$totalCustomers = table_count('Customers');
 $selected = $customers[0] ?? null;
 
 function credit_badge($status) {
@@ -104,7 +135,7 @@ function credit_badge($status) {
 
             <section class="grid-2">
                 <div class="panel" id="credit-risk">
-                    <div class="panel-header"><h3 class="panel-title">Customer Management <span class="badge-dms badge-info">Query 4.1 / View 4.4</span></h3><span class="badge-dms badge-muted"><?= count($customers) ?> rows</span></div>
+                    <div class="panel-header"><h3 class="panel-title">Customer Management <span class="badge-dms badge-info">Safe schema version</span></h3><span class="badge-dms badge-muted"><?= count($customers) ?> rows</span></div>
                     <div class="table-wrap">
                         <table class="table-dms">
                             <thead><tr><th>Customer</th><th>Phone</th><th>Credit Limit</th><th>Current Debt</th><th>Remaining</th><th>Orders</th><th>Status</th><th>Action</th></tr></thead>
@@ -121,7 +152,7 @@ function credit_badge($status) {
                                     <td><a class="btn-dms btn-outline-dms btn-sm" href="orders.php?q=<?= urlencode($c['CustomerName']) ?>">View Orders</a></td>
                                 </tr>
                             <?php endforeach; else: ?>
-                                <tr><td colspan="8" class="empty-state">Không tìm thấy khách hàng.</td></tr>
+                                <tr><td colspan="8" class="empty-state">Không tìm thấy khách hàng. Hãy kiểm tra: <code>SELECT COUNT(*) FROM Customers;</code></td></tr>
                             <?php endif; ?>
                             </tbody>
                         </table>
@@ -145,7 +176,7 @@ function credit_badge($status) {
             </section>
 
             <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?>
-                <section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div><?php endforeach; ?></div></section>
+                <section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h(is_array($err) ? $err['error'] : $err) ?></strong><?php if (is_array($err)): ?><br><small class="text-muted"><?= h($err['sql']) ?></small><?php endif; ?></div></div><?php endforeach; ?></div></section>
             <?php endif; ?>
         </main>
     </div>
