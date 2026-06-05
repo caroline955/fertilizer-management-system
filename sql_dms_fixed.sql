@@ -1,18 +1,20 @@
 -- ============================================================================
 -- FINAL PROJECT: DATABASE INITIALIZATION & DATA SEEDING SCRIPT
 -- Database: dms_fertilizer
--- ============================================================================
+-- ===========================================================================
+REPAIR TABLE mysql.proc;
+CHECK TABLE mysql.proc;
 
--- XÓA DATABASE CŨ (NẾU CÓ) ĐỂ LÀM SẠCH HỆ THỐNG TRƯỚC KHI CHẠY
 DROP DATABASE IF EXISTS dms_fertilizer;
-
--- TẠO MỚI DATABASE TỪ ĐẦU VỚI UT8MB4 ĐỂ TRÁNH LỖI PHÔNG TIẾNG VIỆT
 CREATE DATABASE dms_fertilizer CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE dms_fertilizer;
 
+SELECT COUNT(*) 
+FROM information_schema.TABLES 
+WHERE TABLE_SCHEMA = 'dms_fertilizer';
+
 -- TẮT KIỂM TRA KHÓA NGOẠI ĐỂ DỰNG KHUNG BẢNG TRỐNG AN TOÀN
 SET FOREIGN_KEY_CHECKS = 0;
-
 
 -- ============================================================================
 -- GIAI ĐOẠN 1: DỰNG KHUNG BẢNG TRỐNG (CREATE TABLE)
@@ -416,14 +418,16 @@ SHOW VARIABLES LIKE 'secure_file_priv';
 
 USE dms_fertilizer;
 
-SET FOREIGN_KEY_CHECKS = 0
+SET FOREIGN_KEY_CHECKS = 0;
+
+
 -- ============================================================================
 -- NHÓM 1: CÁC BẢNG NỀN TẢNG / DANH MỤC CỐ ĐỊNH
 -- ============================================================================
 
 USE dms_fertilizer;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/Locations.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/Locations.csv'
 INTO TABLE Locations
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -435,7 +439,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Locations;
 SELECT * FROM Locations LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/Users.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/Users.csv'
 INTO TABLE users
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -447,7 +451,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Users;
 SELECT * FROM Users LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/Roles.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/Roles.csv'
 INTO TABLE roles
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -459,7 +463,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Roles;
 SELECT * FROM Roles LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/UserRoles.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/UserRoles.csv'
 INTO TABLE userroles
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -471,7 +475,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM UserRoles;
 SELECT * FROM UserRoles LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/Permissions.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/Permissions.csv'
 INTO TABLE permissions
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -483,7 +487,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Permissions;
 SELECT * FROM Permissions LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/RolePermissions.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/RolePermissions.csv'
 INTO TABLE rolepermissions
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -495,7 +499,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM RolePermissions;
 SELECT * FROM RolePermissions LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/NotificationStatuses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/NotificationStatuses.csv'
 INTO TABLE notificationstatuses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -507,7 +511,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM NotificationStatuses;
 SELECT * FROM NotificationStatuses LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/Notifications.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/Notifications.csv'
 INTO TABLE notifications
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -519,7 +523,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Notifications;
 SELECT * FROM Notifications LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/MobileDevices.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/MobileDevices.csv'
 INTO TABLE mobiledevices
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -531,7 +535,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM MobileDevices;
 SELECT * FROM MobileDevices LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/MobileAccessLogs.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/MobileAccessLogs.csv'
 INTO TABLE mobileaccesslogs
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -543,7 +547,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM MobileAccessLogs;
 SELECT * FROM MobileAccessLogs LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/01_System_Admin/AuditTrails.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/01_System_Admin/AuditTrails.csv'
 INTO TABLE audittrails
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -555,7 +559,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM AuditTrails;
 SELECT * FROM AuditTrails LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/Customers.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/Customers.csv'
 INTO TABLE Customers
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -567,7 +571,7 @@ IGNORE 1 LINES
 SELECT COUNT(*) FROM Customers;
 SELECT * FROM Customers LIMIT 5;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/InvoiceStatuses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/InvoiceStatuses.csv'
 INTO TABLE invoicestatuses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -576,7 +580,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (InvoiceStatusID, StatusName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/PaymentMethods.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/PaymentMethods.csv'
 INTO TABLE paymentmethods
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -585,7 +589,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (PaymentMethodID, MethodName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/OrderStatuses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/OrderStatuses.csv'
 INTO TABLE orderstatuses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -594,7 +598,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (OrderStatusID, StatusName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/PaymentStatuses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/PaymentStatuses.csv'
 INTO TABLE paymentstatuses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -603,7 +607,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (PaymentStatusID, StatusName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/Promotions.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/Promotions.csv'
 INTO TABLE promotions
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -612,7 +616,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (PromotionID, PromotionName, DiscountPercentage, StartDate, EndDate, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/Categories.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/Categories.csv'
 INTO TABLE categories
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -621,7 +625,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (CategoryID, CategoryName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/PriceLists.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/PriceLists.csv'
 INTO TABLE pricelists
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -630,7 +634,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (PriceListID, ListName, ValidFrom, ValidTo, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/InventoryTransactionTypes.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/InventoryTransactionTypes.csv'
 INTO TABLE inventorytransactiontypes
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -639,7 +643,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (TransactionTypeID, TypeName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/RouteTypes.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/RouteTypes.csv'
 INTO TABLE routetypes
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -648,7 +652,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (RouteTypeID, TypeName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/ShipmentStatuses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/ShipmentStatuses.csv'
 INTO TABLE shipmentstatuses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -657,7 +661,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (ShipmentStatusID, StatusName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/Vehicles.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/Vehicles.csv'
 INTO TABLE vehicles
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -671,7 +675,7 @@ IGNORE 1 LINES
 -- NHÓM 2: CÁC BẢNG TRUNG GIAN / LIÊN KẾT DANH MỤC NỀN
 -- ============================================================================
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/Warehouses.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/Warehouses.csv'
 INTO TABLE warehouses
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -680,7 +684,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (WarehouseID, LocationID, WarehouseName, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/Products.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/Products.csv'
 INTO TABLE products
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -688,7 +692,7 @@ ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/ProductPrices.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/ProductPrices.csv'
 INTO TABLE productprices
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -697,7 +701,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (ProductID, PriceListID, UnitPrice, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/CreditLimits.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/CreditLimits.csv'
 INTO TABLE creditlimits
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -705,7 +709,7 @@ ENCLOSED BY '"'
 LINES TERMINATED BY '\n'
 IGNORE 1 LINES;
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/Routes.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/Routes.csv'
 INTO TABLE routes
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -714,7 +718,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (RouteID, RouteTypeID, StartLocationID, EndLocationID, TotalDistance, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/RoutePlans.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/RoutePlans.csv'
 INTO TABLE routeplans
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -728,7 +732,7 @@ IGNORE 1 LINES
 -- NHÓM 3: CÁC BẢNG GIAO DỊCH NGHIỆP VỤ PHÁT SINH
 -- ============================================================================
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/InventoryItems.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/InventoryItems.csv'
 INTO TABLE inventoryitems
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -737,7 +741,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (ItemID, ProductID, WarehouseID, Quantity, MinStockLevel, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/4_Product_Price_Inventory/InventoryTransactions.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/InventoryTransactions.csv'
 INTO TABLE inventorytransactions
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -746,7 +750,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (TransactionID, ItemID, TransactionTypeID, QuantityChange, Reason, CreatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/Orders.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/Orders.csv'
 INTO TABLE orders
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -755,7 +759,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (OrderID, CustomerID, SaleRepID, PaymentStatusID, OrderStatusID, OrderDate, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/OrderDetails.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/OrderDetails.csv'
 INTO TABLE orderdetails
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -764,7 +768,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (OrderDetailID, OrderID, ProductID, Quantity, UnitPrice, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/03_Sales_Orders/OrderPromotions.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/03_Sales_Orders/OrderPromotions.csv'
 INTO TABLE orderpromotions
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -773,7 +777,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (OrderID, PromotionID);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/04_Product_Price_Inventory/OrderFulfillments.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/04_Product_Price_Inventory/OrderFulfillments.csv'
 INTO TABLE orderfulfillments
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -782,7 +786,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (FulfillmentID, OrderDetailID, WarehouseID, QuantityAllocated, CreatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/Invoices.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/Invoices.csv'
 INTO TABLE invoices
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -791,7 +795,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (InvoiceID, OrderID, InvoiceStatusID, TotalAmount, IssuedAt, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/02_Customer_Finance/Payments.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/02_Customer_Finance/Payments.csv'
 INTO TABLE payments
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -800,7 +804,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (PaymentID, InvoiceID, PaymentMethodID, AmountPaid, CreatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/05_Returns/ReturnRequests.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/05_Returns/ReturnRequests.csv'
 INTO TABLE returnrequests
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -809,7 +813,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (ReturnID, OrderID, Reason, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/05_Returns/ReturnDetails.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/05_Returns/ReturnDetails.csv'
 INTO TABLE returndetails
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -818,7 +822,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (ReturnDetailID, ReturnID, ProductID, Quantity, `Condition`, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/VehicleAssignments.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/VehicleAssignments.csv'
 INTO TABLE vehicleassignments
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -827,7 +831,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (AssignmentID, PlanID, VehicleID, DriverID, ShipmentStatusID, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/AssignmentDetails.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/AssignmentDetails.csv'
 INTO TABLE assignmentdetails
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -836,7 +840,7 @@ LINES TERMINATED BY '\n'
 IGNORE 1 LINES
 (DetailID, AssignmentID, OrderID, IsDeleted, CreatedAt, UpdatedAt);
 
-LOAD DATA INFILE 'C:/xampp/mysql/Uploads/dms_csv/06_Logistics_Routing/RouteStops.csv'
+LOAD DATA INFILE 'C:/xampp/mysql/Uploads_backup/dms_csv/06_Logistics_Routing/RouteStops.csv'
 INTO TABLE routestops
 CHARACTER SET utf8mb4
 FIELDS TERMINATED BY ','
@@ -1023,11 +1027,271 @@ WHERE rr.IsDeleted = FALSE
 ORDER BY rr.CreatedAt DESC;
 
 -- ================================================================================================================
--- ORDER MANAGEMENT - PROCEDURE 1.3: Quy trình tạo đơn hàng mới tích hợp kiểm tra tín dụng và trừ tồn kho tự động
+-- ORDER MANAGEMENT - PROCEDURE 1.3: Tạo đơn hàng mới đầy đủ bằng TRANSACTION
+-- Mục tiêu nghiệp vụ:
+--   1) Kiểm tra khách hàng, nhân viên bán hàng, trạng thái thanh toán và trạng thái đơn hàng.
+--   2) Đọc danh sách sản phẩm từ JSON, kiểm tra giá bán và tồn kho theo kho được chọn.
+--   3) Kiểm tra hạn mức công nợ khách hàng trước khi tạo đơn.
+--   4) INSERT vào Orders, OrderDetails, OrderFulfillments, Invoices.
+--   5) Trừ tồn kho và ghi InventoryTransactions.
+--   6) COMMIT nếu thành công, ROLLBACK nếu bất kỳ bước nào lỗi.
+-- JSON mẫu:
+--   '[{"ProductID":1,"Quantity":100},{"ProductID":3,"Quantity":50}]'
 -- ================================================================================================================
+USE dms_fertilizer;
+
+DROP PROCEDURE IF EXISTS sp_CreateNewOrder;
 DROP PROCEDURE IF EXISTS sp_DeductInventoryStock;
+
 DELIMITER $$
 
+CREATE PROCEDURE sp_CreateNewOrder(
+    IN p_CustomerID INT,
+    IN p_SaleRepID INT,
+    IN p_WarehouseID INT,
+    IN p_PaymentStatusID INT,
+    IN p_OrderStatusID INT,
+    IN p_OrderItemsJSON TEXT,
+    OUT p_NewOrderID INT,
+    OUT p_StatusMessage VARCHAR(255)
+)
+BEGIN
+    DECLARE v_Index INT DEFAULT 0;
+    DECLARE v_Count INT DEFAULT 0;
+    DECLARE v_ProductID INT;
+    DECLARE v_Qty INT;
+    DECLARE v_CurrentStock INT;
+    DECLARE v_ItemID INT;
+    DECLARE v_UnitPrice DECIMAL(18,2);
+    DECLARE v_TotalAmount DECIMAL(18,2) DEFAULT 0.00;
+    DECLARE v_CreditLimit DECIMAL(18,2) DEFAULT NULL;
+    DECLARE v_OutstandingDebt DECIMAL(18,2) DEFAULT 0.00;
+    DECLARE v_InvoiceStatusID INT DEFAULT NULL;
+    DECLARE v_InventoryOutTypeID INT DEFAULT NULL;
+    DECLARE v_OrderDetailID INT;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        SET p_NewOrderID = NULL;
+        SET p_StatusMessage = 'FAILED: New order transaction has been rolled back.';
+    END;
+
+    SET p_NewOrderID = NULL;
+    SET p_StatusMessage = 'PROCESSING';
+    SET v_Count = JSON_LENGTH(p_OrderItemsJSON);
+
+    IF v_Count IS NULL OR v_Count = 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Order item list is empty or invalid JSON.';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM Customers WHERE CustomerID = p_CustomerID AND IsDeleted = FALSE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Customer does not exist or has been deleted.';
+    END IF;
+
+    IF p_SaleRepID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM Users WHERE UserID = p_SaleRepID AND IsDeleted = FALSE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Sales representative does not exist or has been deleted.';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM Warehouses WHERE WarehouseID = p_WarehouseID AND IsDeleted = FALSE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Warehouse does not exist or has been deleted.';
+    END IF;
+
+    IF p_PaymentStatusID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM PaymentStatuses WHERE PaymentStatusID = p_PaymentStatusID AND IsDeleted = FALSE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Payment status is invalid.';
+    END IF;
+
+    IF p_OrderStatusID IS NOT NULL AND NOT EXISTS (SELECT 1 FROM OrderStatuses WHERE OrderStatusID = p_OrderStatusID AND IsDeleted = FALSE) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Order status is invalid.';
+    END IF;
+
+    -- Bước 1: Tiền kiểm tra toàn bộ sản phẩm, giá bán và tồn kho; đồng thời tính tổng tiền đơn hàng.
+    SET v_Index = 0;
+    WHILE v_Index < v_Count DO
+        SET v_ProductID = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].ProductID'))) AS SIGNED);
+        SET v_Qty = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].Quantity'))) AS SIGNED);
+
+        IF v_ProductID IS NULL OR v_Qty IS NULL OR v_Qty <= 0 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ProductID or Quantity in JSON is invalid.';
+        END IF;
+
+        SELECT (
+            SELECT ii.ItemID
+            FROM InventoryItems ii
+            WHERE ii.ProductID = v_ProductID
+              AND ii.WarehouseID = p_WarehouseID
+              AND ii.IsDeleted = FALSE
+            LIMIT 1
+        ) INTO v_ItemID;
+
+        SELECT (
+            SELECT ii.Quantity
+            FROM InventoryItems ii
+            WHERE ii.ProductID = v_ProductID
+              AND ii.WarehouseID = p_WarehouseID
+              AND ii.IsDeleted = FALSE
+            LIMIT 1
+        ) INTO v_CurrentStock;
+
+        IF v_ItemID IS NULL OR v_CurrentStock IS NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Product does not exist in selected warehouse.';
+        END IF;
+
+        IF v_CurrentStock < v_Qty THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient inventory for one or more products.';
+        END IF;
+
+        SELECT (
+            SELECT pp.UnitPrice
+            FROM ProductPrices pp
+            LEFT JOIN PriceLists pl ON pp.PriceListID = pl.PriceListID
+            WHERE pp.ProductID = v_ProductID
+              AND pp.IsDeleted = FALSE
+              AND (pl.IsDeleted = FALSE OR pl.PriceListID IS NULL)
+            ORDER BY
+              CASE
+                WHEN (pl.ValidFrom IS NULL OR pl.ValidFrom <= CURDATE())
+                 AND (pl.ValidTo IS NULL OR pl.ValidTo >= CURDATE()) THEN 0
+                ELSE 1
+              END,
+              pp.UpdatedAt DESC,
+              pp.PriceListID DESC
+            LIMIT 1
+        ) INTO v_UnitPrice;
+
+        IF v_UnitPrice IS NULL THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Product price has not been configured.';
+        END IF;
+
+        SET v_TotalAmount = v_TotalAmount + (v_Qty * v_UnitPrice);
+        SET v_Index = v_Index + 1;
+    END WHILE;
+
+    -- Bước 2: Kiểm tra hạn mức công nợ khách hàng.
+    SELECT (
+        SELECT cl.LimitAmount
+        FROM CreditLimits cl
+        WHERE cl.CustomerID = p_CustomerID
+          AND cl.IsDeleted = FALSE
+        ORDER BY cl.UpdatedAt DESC, cl.CreditLimitID DESC
+        LIMIT 1
+    ) INTO v_CreditLimit;
+
+    SELECT IFNULL(SUM(i.TotalAmount - IFNULL(pay.TotalPaid, 0)), 0)
+    INTO v_OutstandingDebt
+    FROM Invoices i
+    JOIN Orders o ON i.OrderID = o.OrderID
+    LEFT JOIN (
+        SELECT InvoiceID, SUM(AmountPaid) AS TotalPaid
+        FROM Payments
+        GROUP BY InvoiceID
+    ) pay ON i.InvoiceID = pay.InvoiceID
+    WHERE o.CustomerID = p_CustomerID
+      AND i.IsDeleted = FALSE
+      AND o.IsDeleted = FALSE;
+
+    IF v_CreditLimit IS NOT NULL AND (v_OutstandingDebt + v_TotalAmount) > v_CreditLimit THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Customer credit limit would be exceeded by this order.';
+    END IF;
+
+    SELECT (
+        SELECT InvoiceStatusID
+        FROM InvoiceStatuses
+        WHERE IsDeleted = FALSE
+        ORDER BY
+          CASE
+            WHEN StatusName LIKE '%Unpaid%' OR StatusName LIKE '%Pending%' OR StatusName LIKE '%Chưa%' THEN 0
+            ELSE 1
+          END,
+          InvoiceStatusID ASC
+        LIMIT 1
+    ) INTO v_InvoiceStatusID;
+
+    SELECT (
+        SELECT TransactionTypeID
+        FROM InventoryTransactionTypes
+        WHERE IsDeleted = FALSE
+          AND (TypeName LIKE '%OUT%' OR TypeName LIKE '%Export%' OR TypeName LIKE '%Xuất%' OR TypeName LIKE '%Ban%' OR TypeName LIKE '%Bán%')
+        ORDER BY TransactionTypeID ASC
+        LIMIT 1
+    ) INTO v_InventoryOutTypeID;
+
+    -- Bước 3: Tạo đơn hàng, chi tiết đơn, invoice, fulfillment và trừ kho trong một transaction.
+    START TRANSACTION;
+
+    INSERT INTO Orders (CustomerID, SaleRepID, PaymentStatusID, OrderStatusID, OrderDate, IsDeleted, CreatedAt, UpdatedAt)
+    VALUES (p_CustomerID, p_SaleRepID, p_PaymentStatusID, p_OrderStatusID, NOW(), FALSE, NOW(), NOW());
+
+    SET p_NewOrderID = LAST_INSERT_ID();
+
+    SET v_Index = 0;
+    WHILE v_Index < v_Count DO
+        SET v_ProductID = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].ProductID'))) AS SIGNED);
+        SET v_Qty = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].Quantity'))) AS SIGNED);
+
+        SELECT ii.ItemID, ii.Quantity
+        INTO v_ItemID, v_CurrentStock
+        FROM InventoryItems ii
+        WHERE ii.ProductID = v_ProductID
+          AND ii.WarehouseID = p_WarehouseID
+          AND ii.IsDeleted = FALSE
+        LIMIT 1;
+
+        IF v_CurrentStock < v_Qty THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Inventory changed during transaction. Not enough stock.';
+        END IF;
+
+        SELECT pp.UnitPrice
+        INTO v_UnitPrice
+        FROM ProductPrices pp
+        LEFT JOIN PriceLists pl ON pp.PriceListID = pl.PriceListID
+        WHERE pp.ProductID = v_ProductID
+          AND pp.IsDeleted = FALSE
+          AND (pl.IsDeleted = FALSE OR pl.PriceListID IS NULL)
+        ORDER BY
+          CASE
+            WHEN (pl.ValidFrom IS NULL OR pl.ValidFrom <= CURDATE())
+             AND (pl.ValidTo IS NULL OR pl.ValidTo >= CURDATE()) THEN 0
+            ELSE 1
+          END,
+          pp.UpdatedAt DESC,
+          pp.PriceListID DESC
+        LIMIT 1;
+
+        INSERT INTO OrderDetails (OrderID, ProductID, Quantity, UnitPrice, IsDeleted, CreatedAt, UpdatedAt)
+        VALUES (p_NewOrderID, v_ProductID, v_Qty, v_UnitPrice, FALSE, NOW(), NOW());
+
+        SET v_OrderDetailID = LAST_INSERT_ID();
+
+        INSERT INTO OrderFulfillments (OrderDetailID, WarehouseID, QuantityAllocated, CreatedAt)
+        VALUES (v_OrderDetailID, p_WarehouseID, v_Qty, NOW());
+
+        UPDATE InventoryItems
+        SET Quantity = Quantity - v_Qty,
+            UpdatedAt = NOW()
+        WHERE ItemID = v_ItemID
+          AND Quantity >= v_Qty
+          AND IsDeleted = FALSE;
+
+        IF ROW_COUNT() = 0 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Inventory deduction failed.';
+        END IF;
+
+        INSERT INTO InventoryTransactions (ItemID, TransactionTypeID, QuantityChange, Reason, CreatedAt)
+        VALUES (v_ItemID, v_InventoryOutTypeID, -v_Qty, CONCAT('Xuất kho cho đơn hàng #', p_NewOrderID), NOW());
+
+        SET v_Index = v_Index + 1;
+    END WHILE;
+
+    INSERT INTO Invoices (OrderID, InvoiceStatusID, TotalAmount, IssuedAt, IsDeleted, CreatedAt, UpdatedAt)
+    VALUES (p_NewOrderID, v_InvoiceStatusID, v_TotalAmount, NOW(), FALSE, NOW(), NOW());
+
+    COMMIT;
+
+    SET p_StatusMessage = CONCAT('SUCCESS: Order #', p_NewOrderID, ' created successfully. Total amount = ', FORMAT(v_TotalAmount, 0), ' VND.');
+END $$
+
+-- Procedure phụ: chỉ trừ tồn kho theo JSON, giữ lại để dùng/test riêng nếu cần.
 CREATE PROCEDURE sp_DeductInventoryStock(
     IN p_WarehouseID INT, 
     IN p_OrderItemsJSON TEXT
@@ -1045,12 +1309,14 @@ BEGIN
         SET v_ProductID = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].ProductID'))) AS SIGNED);
         SET v_Qty = CAST(JSON_UNQUOTE(JSON_EXTRACT(p_OrderItemsJSON, CONCAT('$[', v_Index, '].Quantity'))) AS SIGNED);
 
-        SELECT Quantity INTO v_CurrentStock
-        FROM InventoryItems
-        WHERE ProductID = v_ProductID
-          AND WarehouseID = p_WarehouseID
-          AND IsDeleted = FALSE
-        LIMIT 1;
+        SELECT (
+            SELECT Quantity
+            FROM InventoryItems
+            WHERE ProductID = v_ProductID
+              AND WarehouseID = p_WarehouseID
+              AND IsDeleted = FALSE
+            LIMIT 1
+        ) INTO v_CurrentStock;
 
         IF v_CurrentStock IS NULL THEN
             SIGNAL SQLSTATE '45000'
@@ -1067,15 +1333,22 @@ BEGIN
             UpdatedAt = NOW()
         WHERE ProductID = v_ProductID
           AND WarehouseID = p_WarehouseID
+          AND Quantity >= v_Qty
           AND IsDeleted = FALSE;
+
+        IF ROW_COUNT() = 0 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Lỗi: Không thể trừ tồn kho.';
+        END IF;
 
         SET v_Index = v_Index + 1;
     END WHILE;
 END $$
 
 DELIMITER ;
+
 -- ==========================
--- BƯỚC 5: KỊCH BẢN KIỂM THỬ 
+-- KỊCH BẢN KIỂM THỬ PROCEDURE 1.3
 -- ==========================
 USE dms_fertilizer;
 
@@ -1090,6 +1363,14 @@ SET @ValidSaleRepID = (
     SELECT UserID 
     FROM Users 
     WHERE IsDeleted = FALSE 
+    LIMIT 1
+);
+
+SET @ValidWarehouseID = (
+    SELECT WarehouseID
+    FROM InventoryItems
+    WHERE Quantity >= 1
+      AND IsDeleted = FALSE
     LIMIT 1
 );
 
@@ -1110,21 +1391,40 @@ SET @ValidOrderStatusID = (
 SET @ValidProductID = (
     SELECT ProductID
     FROM InventoryItems
-    WHERE WarehouseID = 1
+    WHERE WarehouseID = @ValidWarehouseID
       AND Quantity >= 1
       AND IsDeleted = FALSE
     LIMIT 1
 );
 
+SET @OrderItemsJSON = CONCAT('[{"ProductID":', @ValidProductID, ',"Quantity":1}]');
 SET @Out_NewOrderID = 0;
 SET @Out_StatusMessage = '';
 
 SELECT 
     @ValidCustomerID AS CustomerID,
     @ValidSaleRepID AS SaleRepID,
+    @ValidWarehouseID AS WarehouseID,
     @ValidPaymentStatusID AS PaymentStatusID,
     @ValidOrderStatusID AS OrderStatusID,
-    @ValidProductID AS ProductID;
+    @ValidProductID AS ProductID,
+    @OrderItemsJSON AS OrderItemsJSON;
+
+CALL sp_CreateNewOrder(
+    @ValidCustomerID,
+    @ValidSaleRepID,
+    @ValidWarehouseID,
+    @ValidPaymentStatusID,
+    @ValidOrderStatusID,
+    @OrderItemsJSON,
+    @Out_NewOrderID,
+    @Out_StatusMessage
+);
+
+SELECT @Out_NewOrderID AS NewOrderID, @Out_StatusMessage AS StatusMessage;
+SELECT * FROM Orders WHERE OrderID = @Out_NewOrderID;
+SELECT * FROM OrderDetails WHERE OrderID = @Out_NewOrderID;
+SELECT * FROM Invoices WHERE OrderID = @Out_NewOrderID;
 -- =================================================================================================================
 -- ORDER MANAGEMENT - PROCEDURE 1.4: Cập nhật trạng thái đơn hàng tích hợp ghi nhật ký kiểm toán (Audit Trail JSON)
 -- =================================================================================================================
@@ -1771,7 +2071,7 @@ SELECT
     CASE 
         -- Phải đưa điều kiện bằng 0 lên đầu tiên để chặn bẫy logic
         WHEN ii.Quantity = 0 THEN '❌ HẾT HÀNG HOÀN TOÀN'
-        WHEN ii.Quantity < ii.MinStockLevel THEN '⚠️ SẮP HẾT HÀNG (LOW)'
+        WHEN ii.Quantity > 0 AND ii.Quantity <= ii.MinStockLevel THEN '⚠️ SẮP HẾT HÀNG (LOW)'
         ELSE '✅ TỒN KHO AN TOÀN'
     END AS `Trạng Thái Tồn Kho`,
     DATE_FORMAT(ii.UpdatedAt, '%d/%m/%Y %H:%i') AS `Cập Nhật Cuối Cùng`
@@ -1941,9 +2241,9 @@ BEGIN
         INNER JOIN `Warehouses` w ON w.WarehouseID = NEW.WarehouseID
         -- Lọc ra đúng các User giữ vai trò Quản lý kho (RoleID = 3) theo sơ đồ phân quyền
         JOIN Roles r ON ur.RoleID = r.RoleID
-        WHERE r.RoleName LIKE '%Warehouse%';
-              OR r.RoleName LIKE '%Inventory%'
-              OR r.RoleName LIKE '%Kho%';
+        WHERE r.RoleName LIKE '%Warehouse%'
+           OR r.RoleName LIKE '%Inventory%'
+           OR r.RoleName LIKE '%Kho%';
     END IF;
 END $$
 
@@ -1972,7 +2272,48 @@ SELECT
 FROM `Notifications` 
 ORDER BY CreatedAt DESC 
 LIMIT 1;
+-- ====================================================================================================================
+-- INVENTORY TRACKING - QUERY 2.5.1: Lọc tồn kho theo trạng thái Sắp hết hàng và Hết hàng
+-- ====================================================================================================================
+USE dms_fertilizer;
 
+SELECT 
+    w.WarehouseID AS `Mã Kho`,
+    w.WarehouseName AS `Tên Kho Bãi`,
+    l.LocationName AS `Vùng Miền / Địa Điểm`,
+    p.ProductID AS `Mã Sản Phẩm`,
+    p.ProductName AS `Tên Sản Phẩm Phân Bón`,
+    ii.Quantity AS `Số Lượng Tồn Hiện Tại`,
+    ii.MinStockLevel AS `Mức Tồn Tối Thiểu`,
+    CASE 
+        WHEN ii.Quantity = 0 THEN '❌ HẾT HÀNG'
+        WHEN ii.Quantity > 0 AND ii.Quantity <= ii.MinStockLevel THEN '⚠️ SẮP HẾT HÀNG'
+    END AS `Trạng Thái Tồn Kho`
+FROM `InventoryItems` ii
+JOIN `Products` p ON ii.ProductID = p.ProductID
+JOIN `Warehouses` w ON ii.WarehouseID = w.WarehouseID
+LEFT JOIN `Locations` l ON w.LocationID = l.LocationID
+WHERE ii.IsDeleted = FALSE
+  AND p.IsDeleted = FALSE
+  AND w.IsDeleted = FALSE
+  AND (
+        ii.Quantity = 0
+        OR (ii.Quantity > 0 AND ii.Quantity <= ii.MinStockLevel)
+      )
+ORDER BY 
+    CASE 
+        WHEN ii.Quantity  = 0 THEN 1
+        ELSE 2
+    END,
+    ii.Quantity ASC;
+    -- Lọc riêng các sản phẩm hết hàng
+SELECT * 
+FROM vw_InventoryStatus
+WHERE `Trạng Thái Tồn Kho` = '❌ HẾT HÀNG HOÀN TOÀN';
+-- Lọc riêng các sản phẩm sắp hết hàng
+SELECT * 
+FROM vw_InventoryStatus
+WHERE `Trạng Thái Tồn Kho` = '⚠️ SẮP HẾT HÀNG (LOW)';
 
 -- ============================================================================
 -- INVENTORY TRACKING & ANALYTICS - QUERY 2.6: Top 10 sản phẩm phân bón tiêu thụ nhiều nhất kèm đường trung bình động 7 ngày
@@ -2527,7 +2868,7 @@ END$$
 DELIMITER ;
 
 -- Test mau:
--- CALL ScheduleDeliveryRoute(1, '2024-09-01', 1, 1, 1, 1);
+CALL ScheduleDeliveryRoute(1, '2024-09-01', 1, 1, 1, 1);
 
 
 -- ============================================================
@@ -2622,28 +2963,6 @@ LEFT JOIN (
 ) pay ON c.CustomerID = pay.CustomerID
 WHERE c.IsDeleted = 0
 ORDER BY CurrentDebt DESC;
--- QUERY 4.2: Tim Khach Hang Chua Phat Sinh Don Hang
--- ============================================================
-
-SELECT
-    c.CustomerID,
-    c.CustomerName,
-    c.Phone,
-    c.Address,
-    COUNT(o.OrderID) AS TotalOrders,
-    MAX(o.OrderDate) AS LastOrderDate,
-    CASE
-        WHEN MAX(o.OrderDate) IS NULL THEN 'Never Ordered'
-        WHEN MAX(o.OrderDate) < DATE_SUB(CURDATE(), INTERVAL 90 DAY) THEN 'Inactive Over 90 Days'
-        ELSE 'Active'
-    END AS CustomerStatus
-FROM Customers c
-LEFT JOIN Orders o ON c.CustomerID = o.CustomerID AND o.IsDeleted = 0
-WHERE c.IsDeleted = 0
-GROUP BY c.CustomerID, c.CustomerName, c.Phone, c.Address
-HAVING COUNT(o.OrderID) = 0
-   OR MAX(o.OrderDate) < DATE_SUB(CURDATE(), INTERVAL 90 DAY)
-ORDER BY LastOrderDate ASC;
 
 
 -- ============================================================

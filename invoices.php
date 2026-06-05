@@ -1,137 +1,94 @@
 <?php
 require_once __DIR__ . '/connect.php';
-$activePage = 'invoices';
-$pageTitle = 'Hóa đơn / Thanh toán';
-$pageSubtitle = 'Theo dõi hóa đơn, trạng thái và số tiền đã thanh toán';
-$columns = [['key'=>'InvoiceID','label'=>'Mã hóa đơn'],['key'=>'OrderID','label'=>'Mã đơn'],['key'=>'CustomerName','label'=>'Khách hàng'],['key'=>'InvoiceStatus','label'=>'Trạng thái'],['key'=>'TotalAmount','label'=>'Tổng tiền'],['key'=>'PaidAmount','label'=>'Đã thanh toán'],['key'=>'RemainingAmount','label'=>'Còn lại'],['key'=>'IssuedAt','label'=>'Ngày lập']];
-$moneyColumns = ['TotalAmount','PaidAmount','RemainingAmount'];
-$errorMessage = null;
-$rows = [];
+$pageTitle = 'Invoice Details';
+$pageSubtitle = 'Priority prototype: invoice list, payment history, debt summary and payment transaction';
 
-try {
-    $sql = <<<'SQL'
-SELECT 
-    i.InvoiceID,
-    i.OrderID,
-    c.CustomerName,
-    ist.StatusName AS InvoiceStatus,
-    i.TotalAmount,
-    COALESCE(SUM(p.AmountPaid), 0) AS PaidAmount,
-    (i.TotalAmount - COALESCE(SUM(p.AmountPaid), 0)) AS RemainingAmount,
-    i.IssuedAt
-FROM Invoices i
-JOIN Orders o ON i.OrderID = o.OrderID
-JOIN Customers c ON o.CustomerID = c.CustomerID
-LEFT JOIN InvoiceStatuses ist ON i.InvoiceStatusID = ist.InvoiceStatusID
-LEFT JOIN Payments p ON i.InvoiceID = p.InvoiceID
-WHERE i.IsDeleted = 0
-GROUP BY i.InvoiceID, i.OrderID, c.CustomerName, ist.StatusName, i.TotalAmount, i.IssuedAt
-ORDER BY i.IssuedAt DESC
-LIMIT 200
-SQL;
-    $rows = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
-} catch (Exception $e) {
-    $errorMessage = $e->getMessage();
+$q = trim($_GET['q'] ?? '');
+$params = [];
+$where = "i.IsDeleted = 0";
+if ($q !== '') {
+    $where .= " AND (CAST(i.InvoiceID AS CHAR) LIKE :q OR CAST(o.OrderID AS CHAR) LIKE :q OR c.CustomerName LIKE :q)";
+    $params[':q'] = '%' . $q . '%';
 }
 
-function h($value) {
-    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
+$invoices = safe_all("SELECT
+        i.InvoiceID,
+        i.OrderID,
+        i.IssuedAt,
+        c.CustomerID,
+        c.CustomerName,
+        COALESCE(ins.StatusName, 'Unspecified') AS InvoiceStatus,
+        i.TotalAmount,
+        COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p WHERE p.InvoiceID = i.InvoiceID), 0) AS PaidAmount,
+        i.TotalAmount - COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p WHERE p.InvoiceID = i.InvoiceID), 0) AS DueAmount
+    FROM Invoices i
+    JOIN Orders o ON o.OrderID = i.OrderID
+    JOIN Customers c ON c.CustomerID = o.CustomerID
+    LEFT JOIN InvoiceStatuses ins ON ins.InvoiceStatusID = i.InvoiceStatusID
+    WHERE {$where}
+    ORDER BY i.IssuedAt DESC
+    LIMIT 80", $params);
 
-function renderValue($key, $value, $moneyColumns) {
-    if ($value === null || $value === '') return '<span class="text-muted">-</span>';
-    if (in_array($key, $moneyColumns, true)) {
-        return '<span class="text-money">₫' . number_format((float)$value, 0, ',', '.') . '</span>';
-    }
-    if (preg_match('/At$|Date$/', $key) && strtotime((string)$value)) {
-        return date('d/m/Y H:i', strtotime((string)$value));
-    }
-    return h($value);
+$selectedId = (int)($_GET['invoice_id'] ?? ($invoices[0]['InvoiceID'] ?? 0));
+$selected = null;
+foreach ($invoices as $inv) if ((int)$inv['InvoiceID'] === $selectedId) $selected = $inv;
+
+$payments = $selectedId ? safe_all("SELECT p.PaymentID, p.CreatedAt, p.AmountPaid, COALESCE(pm.MethodName, 'Unknown') AS MethodName
+    FROM Payments p LEFT JOIN PaymentMethods pm ON pm.PaymentMethodID = p.PaymentMethodID
+    WHERE p.InvoiceID = :invoice ORDER BY p.CreatedAt DESC", [':invoice' => $selectedId]) : [];
+$methods = safe_all("SELECT PaymentMethodID, MethodName FROM PaymentMethods WHERE IsDeleted = 0 ORDER BY MethodName");
+
+$totalInvoice = 0; $totalPaid = 0; $totalDue = 0;
+foreach ($invoices as $i) { $totalInvoice += (float)$i['TotalAmount']; $totalPaid += (float)$i['PaidAmount']; $totalDue += (float)$i['DueAmount']; }
+
+function invoice_badge($status, $due = null) {
+    if ($due !== null && (float)$due <= 0) return 'badge-success';
+    $s = mb_strtolower((string)$status);
+    if (str_contains($s, 'paid') || str_contains($s, 'đã')) return 'badge-success';
+    if (str_contains($s, 'over') || str_contains($s, 'late') || str_contains($s, 'quá')) return 'badge-danger';
+    return 'badge-warning';
 }
 ?>
 <!DOCTYPE html>
 <html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PVCFC DMS - <?= h($pageTitle) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/app.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; }
-        .sidebar { min-height: 100vh; background-color: #343a40; }
-        .sidebar a { color: #c2c7d0; text-decoration: none; padding: 10px 15px; display: block; border-radius: 5px; margin-bottom: 2px; }
-        .sidebar a:hover, .sidebar a.active { background-color: #007bff; color: white; }
-        .sidebar-heading { color: #6c757d; font-size: 0.8rem; text-transform: uppercase; padding: 10px 15px; margin-top: 10px; }
-        .card-box { border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); border: none; }
-        .table td, .table th { vertical-align: middle; }
-        .text-money { font-weight: 700; color: #198754; }
-        .small-muted { color: #6c757d; font-size: 0.875rem; }
-    </style>
-
-</head>
+<head><?php include __DIR__ . '/includes/head.php'; ?></head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-light bg-white shadow-sm px-4">
-    <a class="navbar-brand fw-bold text-primary" href="dashboard.php"><i class="fas fa-leaf text-success"></i> PVCFC DMS</a>
-    <div class="ms-auto"><span class="badge bg-secondary p-2"><i class="fas fa-database"></i> dms_fertilizer</span></div>
-</nav>
-<div class="container-fluid">
-    <div class="row">
-        <?php include __DIR__ . '/sidebar.php'; ?>
-        <main class="col-md-10 ms-sm-auto px-md-4 py-4">
-            <div class="d-flex justify-content-between align-items-center pb-2 mb-4 border-bottom">
-                <div>
-                    <h1 class="h3 mb-1"><?= h($pageTitle) ?></h1>
-                    <div class="small-muted"><?= h($pageSubtitle) ?></div>
-                </div>
-                <a href="dashboard.php" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left"></i> Dashboard</a>
-            </div>
+<div class="app-shell">
+    <?php include __DIR__ . '/includes/sidebar.php'; ?>
+    <div class="main-wrap">
+        <?php include __DIR__ . '/includes/topbar.php'; ?>
+        <main class="page-content">
+            <?php if (!empty($_GET['msg'])): ?><div class="alert alert-success border-0 rounded-4 shadow-sm mb-4"><i class="fa-solid fa-circle-check me-2"></i>Payment transaction completed and status updated.</div><?php endif; ?>
 
-            <?php if ($errorMessage): ?>
-                <div class="alert alert-danger">
-                    <b>Lỗi truy vấn:</b> <?= h($errorMessage) ?>
-                </div>
-            <?php endif; ?>
+            <section class="kpi-grid">
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-file-invoice-dollar"></i></div><div class="kpi-label">Invoice Total</div><div class="kpi-value"><?= money_vnd($totalInvoice) ?></div><div class="kpi-foot">Invoices table</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-money-check-dollar"></i></div><div class="kpi-label">Paid Amount</div><div class="kpi-value"><?= money_vnd($totalPaid) ?></div><div class="kpi-foot">Payments table</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-scale-balanced"></i></div><div class="kpi-label">Total Debt</div><div class="kpi-value"><?= money_vnd($totalDue) ?></div><div class="kpi-foot">Invoice - Payment</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-arrow-right-arrow-left"></i></div><div class="kpi-label">Payment Flow</div><div class="kpi-value" style="font-size:1.25rem;">TX 1.8</div><div class="kpi-foot">SELECT FOR UPDATE + COMMIT/ROLLBACK</div></article>
+            </section>
 
-            <div class="card card-box">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <b><i class="fas fa-table me-1"></i> Dữ liệu</b>
-                    <span class="badge bg-primary"><?= count($rows) ?> dòng</span>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover table-bordered align-middle mb-0">
-                            <thead class="table-dark">
-                                <tr>
-                                    <?php foreach ($columns as $col): ?>
-                                        <th><?= h($col['label']) ?></th>
-                                    <?php endforeach; ?>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (count($rows) > 0): ?>
-                                    <?php foreach ($rows as $row): ?>
-                                        <tr>
-                                            <?php foreach ($columns as $col): ?>
-                                                <td><?= renderValue($col['key'], $row[$col['key']] ?? null, $moneyColumns) ?></td>
-                                            <?php endforeach; ?>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php else: ?>
-                                    <tr>
-                                        <td colspan="<?= count($columns) ?>" class="text-center text-muted py-4">Chưa có dữ liệu hoặc bảng đang rỗng.</td>
-                                    </tr>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            <section class="toolbar">
+                <form class="filter-form" method="GET" action="invoices.php">
+                    <input class="form-control-dms" type="search" name="q" value="<?= h($q) ?>" placeholder="Search invoice, order, customer..." style="min-width:360px;">
+                    <button class="btn-dms btn-outline-dms" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+                    <?php if ($q !== ''): ?><a class="btn-dms btn-outline-dms" href="invoices.php">Clear</a><?php endif; ?>
+                </form>
+                <?php if ($selected): ?><button class="btn-dms btn-primary-dms" data-bs-toggle="modal" data-bs-target="#paymentModal"><i class="fa-solid fa-plus"></i> Add Payment</button><?php endif; ?>
+            </section>
+
+            <section class="grid-2">
+                <div class="panel"><div class="panel-header"><h3 class="panel-title">Invoice List</h3><span class="badge-dms badge-info">Transaction 1.8 ready</span></div><div class="table-wrap"><table class="table-dms"><thead><tr><th>Invoice</th><th>Order</th><th>Customer</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody><?php if ($invoices): foreach ($invoices as $i): ?><tr><td><a href="invoices.php?invoice_id=<?= h($i['InvoiceID']) ?>"><strong>#INV-<?= h($i['InvoiceID']) ?></strong></a><br><small class="text-muted"><?= h(date('d/m/Y', strtotime($i['IssuedAt']))) ?></small></td><td><a href="orders.php?q=<?= h($i['OrderID']) ?>">#ORD-<?= h($i['OrderID']) ?></a></td><td><a href="customers.php?q=<?= urlencode($i['CustomerName']) ?>"><?= h($i['CustomerName']) ?></a></td><td><?= money_vnd($i['TotalAmount']) ?></td><td><?= money_vnd($i['PaidAmount']) ?></td><td><strong><?= money_vnd($i['DueAmount']) ?></strong></td><td><span class="badge-dms <?= invoice_badge($i['InvoiceStatus'], $i['DueAmount']) ?>"><?= (float)$i['DueAmount'] <= 0 ? 'Paid' : h($i['InvoiceStatus']) ?></span></td></tr><?php endforeach; else: ?><tr><td colspan="7" class="empty-state">Chưa có dữ liệu hóa đơn.</td></tr><?php endif; ?></tbody></table></div></div>
+
+                <div class="panel"><div class="panel-header"><h3 class="panel-title">Invoice Details</h3><span class="badge-dms badge-muted">Payment History</span></div><div class="panel-body"><?php if ($selected): ?><div class="notice-list"><div class="notice-item"><span class="notice-dot"></span><div><strong>Invoice #INV-<?= h($selected['InvoiceID']) ?></strong><br><small class="text-muted">Linked order: #ORD-<?= h($selected['OrderID']) ?> · <?= h($selected['CustomerName']) ?></small></div></div><div class="notice-item warning"><span class="notice-dot"></span><div><strong>Invoice Total</strong><br><?= money_vnd($selected['TotalAmount']) ?></div></div><div class="notice-item"><span class="notice-dot"></span><div><strong>Paid / Due</strong><br><?= money_vnd($selected['PaidAmount']) ?> paid · <?= money_vnd($selected['DueAmount']) ?> due</div></div></div><hr><h6 class="fw-bold">Payment History</h6><div class="notice-list"><?php if ($payments): foreach ($payments as $p): ?><div class="notice-item"><span class="notice-dot"></span><div><strong><?= money_vnd($p['AmountPaid']) ?></strong><br><small class="text-muted"><?= h($p['MethodName']) ?> · <?= h(date('d/m/Y H:i', strtotime($p['CreatedAt']))) ?></small></div></div><?php endforeach; else: ?><div class="empty-state">Chưa có thanh toán.</div><?php endif; ?></div><?php else: ?><div class="empty-state">Chưa có hóa đơn để hiển thị.</div><?php endif; ?></div></div>
+            </section>
+            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?><section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div><?php endforeach; ?></div></section><?php endif; ?>
         </main>
     </div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<?php if ($selected): ?>
+<div class="modal fade" id="paymentModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content"><form action="process_payment.php" method="POST"><div class="modal-header"><h5 class="modal-title"><i class="fa-solid fa-money-check-dollar text-success me-2"></i>Add Payment <span class="badge-dms badge-info">Transaction 1.8</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="hidden" name="invoice_id" value="<?= h($selected['InvoiceID']) ?>"><div class="mb-3"><label class="form-label">Amount</label><input class="form-control-dms w-100" type="number" name="amount" min="1" max="<?= h(max(1, (float)$selected['DueAmount'])) ?>" value="<?= h(max(1, (float)$selected['DueAmount'])) ?>" required></div><div class="mb-3"><label class="form-label">Payment Method</label><select class="form-select-dms w-100" name="payment_method_id"><option value="">Unknown</option><?php foreach ($methods as $m): ?><option value="<?= h($m['PaymentMethodID']) ?>"><?= h($m['MethodName']) ?></option><?php endforeach; ?></select></div><div class="alert alert-info rounded-4 border-0 mb-0">Hệ thống sẽ khóa invoice bằng FOR UPDATE, ghi Payments, cập nhật trạng thái nếu đã thanh toán đủ và ghi AuditTrails.</div></div><div class="modal-footer"><button class="btn-dms btn-outline-dms" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn-dms btn-primary-dms" type="submit">Save Payment</button></div></form></div></div></div>
+<?php endif; ?>
+<?php include __DIR__ . '/includes/scripts.php'; ?>
 </body>
 </html>

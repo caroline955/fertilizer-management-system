@@ -1,140 +1,98 @@
 <?php
 require_once __DIR__ . '/connect.php';
-$activePage = 'logistics';
-$pageTitle = 'Xe / Tuyến giao hàng';
-$pageSubtitle = 'Điều phối xe, tuyến và trạng thái vận chuyển';
-$columns = [['key'=>'AssignmentID','label'=>'Mã phân công'],['key'=>'LicensePlate','label'=>'Biển số'],['key'=>'DriverName','label'=>'Tài xế'],['key'=>'ShipmentStatus','label'=>'Trạng thái'],['key'=>'PlanDate','label'=>'Ngày kế hoạch'],['key'=>'StartLocation','label'=>'Điểm đầu'],['key'=>'EndLocation','label'=>'Điểm cuối'],['key'=>'TotalDistance','label'=>'Khoảng cách'],['key'=>'CreatedAt','label'=>'Ngày tạo']];
-$moneyColumns = [];
-$errorMessage = null;
-$rows = [];
+$pageTitle = 'Delivery Plan';
+$pageSubtitle = 'Priority prototype: route detail, assigned orders and delivery performance';
 
-try {
-    $sql = <<<'SQL'
-SELECT 
-    va.AssignmentID,
-    v.LicensePlate,
-    u.FullName AS DriverName,
-    ss.StatusName AS ShipmentStatus,
-    rp.PlanDate,
-    sl.LocationName AS StartLocation,
-    el.LocationName AS EndLocation,
-    r.TotalDistance,
-    va.CreatedAt
-FROM VehicleAssignments va
-LEFT JOIN Vehicles v ON va.VehicleID = v.VehicleID
-LEFT JOIN Users u ON va.DriverID = u.UserID
-LEFT JOIN ShipmentStatuses ss ON va.ShipmentStatusID = ss.ShipmentStatusID
-LEFT JOIN RoutePlans rp ON va.PlanID = rp.PlanID
-LEFT JOIN Routes r ON rp.RouteID = r.RouteID
-LEFT JOIN Locations sl ON r.StartLocationID = sl.LocationID
-LEFT JOIN Locations el ON r.EndLocationID = el.LocationID
-WHERE va.IsDeleted = 0
-ORDER BY va.CreatedAt DESC
-LIMIT 200
-SQL;
-    $rows = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
-} catch (Exception $e) {
-    $errorMessage = $e->getMessage();
-}
+// QUERY 3.1 / VIEW 3.5 - delivery performance
+$deliveryKpis = safe_all("SELECT
+    COUNT(DISTINCT va.AssignmentID) AS Trips,
+    COALESCE(SUM(DISTINCT r.TotalDistance), 0) AS TotalDistance,
+    COUNT(DISTINCT ad.OrderID) AS AssignedOrders,
+    COUNT(DISTINCT va.VehicleID) AS VehiclesUsed
+    FROM VehicleAssignments va
+    LEFT JOIN RoutePlans rp ON rp.PlanID = va.PlanID
+    LEFT JOIN Routes r ON r.RouteID = rp.RouteID
+    LEFT JOIN AssignmentDetails ad ON ad.AssignmentID = va.AssignmentID AND ad.IsDeleted = 0
+    WHERE va.IsDeleted = 0");
+$dk = $deliveryKpis[0] ?? [];
 
-function h($value) {
-    return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');
-}
+// QUERY 3.2 - detailed route and orders to deliver
+$assignments = safe_all("SELECT
+        va.AssignmentID,
+        rp.PlanDate,
+        v.LicensePlate,
+        v.Capacity,
+        COALESCE(u.FullName, u.Username, 'Unassigned driver') AS DriverName,
+        COALESCE(ss.StatusName, 'Planned') AS ShipmentStatus,
+        COALESCE(rt.TypeName, 'Standard') AS RouteType,
+        COALESCE(sl.LocationName, 'Start') AS StartLocation,
+        COALESCE(el.LocationName, 'End') AS EndLocation,
+        r.TotalDistance,
+        COUNT(DISTINCT ad.OrderID) AS OrderCount,
+        COALESCE(SUM(od.Quantity * od.UnitPrice), 0) AS AssignedValue,
+        MIN(rs.EstimatedArrival) AS FirstETA,
+        MAX(rs.ActualArrival) AS LastActual
+    FROM VehicleAssignments va
+    LEFT JOIN RoutePlans rp ON rp.PlanID = va.PlanID
+    LEFT JOIN Routes r ON r.RouteID = rp.RouteID
+    LEFT JOIN RouteTypes rt ON rt.RouteTypeID = r.RouteTypeID
+    LEFT JOIN Locations sl ON sl.LocationID = r.StartLocationID
+    LEFT JOIN Locations el ON el.LocationID = r.EndLocationID
+    LEFT JOIN Vehicles v ON v.VehicleID = va.VehicleID
+    LEFT JOIN Users u ON u.UserID = va.DriverID
+    LEFT JOIN ShipmentStatuses ss ON ss.ShipmentStatusID = va.ShipmentStatusID
+    LEFT JOIN AssignmentDetails ad ON ad.AssignmentID = va.AssignmentID AND ad.IsDeleted = 0
+    LEFT JOIN Orders o ON o.OrderID = ad.OrderID AND o.IsDeleted = 0
+    LEFT JOIN OrderDetails od ON od.OrderID = o.OrderID AND od.IsDeleted = 0
+    LEFT JOIN RouteStops rs ON rs.AssignmentID = va.AssignmentID AND rs.IsDeleted = 0
+    WHERE va.IsDeleted = 0
+    GROUP BY va.AssignmentID, rp.PlanDate, v.LicensePlate, v.Capacity, u.FullName, u.Username, ss.StatusName, rt.TypeName, sl.LocationName, el.LocationName, r.TotalDistance
+    ORDER BY rp.PlanDate DESC, va.AssignmentID DESC
+    LIMIT 30");
 
-function renderValue($key, $value, $moneyColumns) {
-    if ($value === null || $value === '') return '<span class="text-muted">-</span>';
-    if (in_array($key, $moneyColumns, true)) {
-        return '<span class="text-money">₫' . number_format((float)$value, 0, ',', '.') . '</span>';
-    }
-    if (preg_match('/At$|Date$/', $key) && strtotime((string)$value)) {
-        return date('d/m/Y H:i', strtotime((string)$value));
-    }
-    return h($value);
+$unassigned = safe_all("SELECT o.OrderID, c.CustomerName, o.OrderDate,
+        COALESCE((SELECT SUM(od.Quantity * od.UnitPrice) FROM OrderDetails od WHERE od.OrderID=o.OrderID AND od.IsDeleted=0),0) AS TotalAmount
+    FROM Orders o
+    JOIN Customers c ON c.CustomerID = o.CustomerID
+    WHERE o.IsDeleted = 0
+      AND NOT EXISTS (SELECT 1 FROM AssignmentDetails ad WHERE ad.OrderID = o.OrderID AND ad.IsDeleted = 0)
+    ORDER BY o.OrderDate DESC LIMIT 10");
+
+function delivery_badge($status) {
+    $s = mb_strtolower((string)$status);
+    if (str_contains($s, 'delivered') || str_contains($s, 'complete') || str_contains($s, 'đã')) return 'badge-success';
+    if (str_contains($s, 'delay') || str_contains($s, 'trễ')) return 'badge-danger';
+    if (str_contains($s, 'ship') || str_contains($s, 'progress') || str_contains($s, 'đang')) return 'badge-info';
+    return 'badge-warning';
 }
 ?>
 <!DOCTYPE html>
 <html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PVCFC DMS - <?= h($pageTitle) ?></title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/app.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; }
-        .sidebar { min-height: 100vh; background-color: #343a40; }
-        .sidebar a { color: #c2c7d0; text-decoration: none; padding: 10px 15px; display: block; border-radius: 5px; margin-bottom: 2px; }
-        .sidebar a:hover, .sidebar a.active { background-color: #007bff; color: white; }
-        .sidebar-heading { color: #6c757d; font-size: 0.8rem; text-transform: uppercase; padding: 10px 15px; margin-top: 10px; }
-        .card-box { border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); border: none; }
-        .table td, .table th { vertical-align: middle; }
-        .text-money { font-weight: 700; color: #198754; }
-        .small-muted { color: #6c757d; font-size: 0.875rem; }
-    </style>
-
-</head>
+<head><?php include __DIR__ . '/includes/head.php'; ?></head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-light bg-white shadow-sm px-4">
-    <a class="navbar-brand fw-bold text-primary" href="dashboard.php"><i class="fas fa-leaf text-success"></i> PVCFC DMS</a>
-    <div class="ms-auto"><span class="badge bg-secondary p-2"><i class="fas fa-database"></i> dms_fertilizer</span></div>
-</nav>
-<div class="container-fluid">
-    <div class="row">
-        <?php include __DIR__ . '/sidebar.php'; ?>
-        <main class="col-md-10 ms-sm-auto px-md-4 py-4">
-            <div class="d-flex justify-content-between align-items-center pb-2 mb-4 border-bottom">
-                <div>
-                    <h1 class="h3 mb-1"><?= h($pageTitle) ?></h1>
-                    <div class="small-muted"><?= h($pageSubtitle) ?></div>
-                </div>
-                <a href="dashboard.php" class="btn btn-outline-secondary btn-sm"><i class="fas fa-arrow-left"></i> Dashboard</a>
-            </div>
+<div class="app-shell">
+    <?php include __DIR__ . '/includes/sidebar.php'; ?>
+    <div class="main-wrap">
+        <?php include __DIR__ . '/includes/topbar.php'; ?>
+        <main class="page-content">
+            <section class="kpi-grid">
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-route"></i></div><div class="kpi-label">Trips</div><div class="kpi-value"><?= number_format((float)($dk['Trips'] ?? 0)) ?></div><div class="kpi-foot">Vehicle assignments</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-road"></i></div><div class="kpi-label">Total Distance</div><div class="kpi-value"><?= number_format((float)($dk['TotalDistance'] ?? 0), 1) ?></div><div class="kpi-foot">km · Query 3.1</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-box-open"></i></div><div class="kpi-label">Assigned Orders</div><div class="kpi-value"><?= number_format((float)($dk['AssignedOrders'] ?? 0)) ?></div><div class="kpi-foot">AssignmentDetails</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-truck"></i></div><div class="kpi-label">Vehicles Used</div><div class="kpi-value"><?= number_format((float)($dk['VehiclesUsed'] ?? 0)) ?></div><div class="kpi-foot">View 3.5</div></article>
+            </section>
 
-            <?php if ($errorMessage): ?>
-                <div class="alert alert-danger">
-                    <b>Lỗi truy vấn:</b> <?= h($errorMessage) ?>
-                </div>
-            <?php endif; ?>
+            <section class="grid-2">
+                <div class="panel"><div class="panel-header"><h3 class="panel-title">Delivery Assignments <span class="badge-dms badge-info">Query 3.2</span></h3><button class="btn-dms btn-primary-dms"><i class="fa-solid fa-plus"></i> Create New Plan</button></div><div class="table-wrap"><table class="table-dms"><thead><tr><th>Trip</th><th>Driver / Vehicle</th><th>Route</th><th>Orders</th><th>Value</th><th>Status</th></tr></thead><tbody><?php if ($assignments): foreach ($assignments as $a): ?><tr><td><strong>#TRIP-<?= h($a['AssignmentID']) ?></strong><br><small class="text-muted"><?= h($a['PlanDate'] ? date('d/m/Y', strtotime($a['PlanDate'])) : '-') ?></small></td><td><?= h($a['DriverName']) ?><br><small class="text-muted"><?= h($a['LicensePlate']) ?> · <?= number_format((float)$a['Capacity']) ?> tấn</small></td><td><strong><?= h($a['StartLocation']) ?> → <?= h($a['EndLocation']) ?></strong><br><small class="text-muted"><?= h($a['RouteType']) ?> · <?= number_format((float)$a['TotalDistance'], 1) ?> km</small></td><td><?= number_format((float)$a['OrderCount']) ?></td><td><?= money_vnd($a['AssignedValue']) ?></td><td><span class="badge-dms <?= delivery_badge($a['ShipmentStatus']) ?>"><?= h($a['ShipmentStatus']) ?></span></td></tr><?php endforeach; else: ?><tr><td colspan="6" class="empty-state">Chưa có dữ liệu điều phối xe.</td></tr><?php endif; ?></tbody></table></div></div>
 
-            <div class="card card-box">
-                <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <b><i class="fas fa-table me-1"></i> Dữ liệu</b>
-                    <span class="badge bg-primary"><?= count($rows) ?> dòng</span>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover table-bordered align-middle mb-0">
-                            <thead class="table-dark">
-                                <tr>
-                                    <?php foreach ($columns as $col): ?>
-                                        <th><?= h($col['label']) ?></th>
-                                    <?php endforeach; ?>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (count($rows) > 0): ?>
-                                    <?php foreach ($rows as $row): ?>
-                                        <tr>
-                                            <?php foreach ($columns as $col): ?>
-                                                <td><?= renderValue($col['key'], $row[$col['key']] ?? null, $moneyColumns) ?></td>
-                                            <?php endforeach; ?>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php else: ?>
-                                    <tr>
-                                        <td colspan="<?= count($columns) ?>" class="text-center text-muted py-4">Chưa có dữ liệu hoặc bảng đang rỗng.</td>
-                                    </tr>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
+                <div class="panel"><div class="panel-header"><h3 class="panel-title">Unassigned Orders</h3><span class="badge-dms badge-muted">Need assignment</span></div><div class="panel-body notice-list"><?php if ($unassigned): foreach ($unassigned as $u): ?><div class="notice-item warning"><span class="notice-dot"></span><div><strong><a href="orders.php?q=<?= h($u['OrderID']) ?>">#ORD-<?= h($u['OrderID']) ?></a> · <?= h($u['CustomerName']) ?></strong><br><small class="text-muted"><?= money_vnd($u['TotalAmount']) ?> · <?= h(date('d/m/Y', strtotime($u['OrderDate']))) ?></small></div></div><?php endforeach; else: ?><div class="empty-state">Không có đơn hàng chưa gán chuyến.</div><?php endif; ?></div></div>
+            </section>
+
+            <section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Delivery Performance <span class="badge-dms badge-info">VIEW 3.5</span></h3></div><div class="panel-body"><div class="notice-list"><div class="notice-item"><span class="notice-dot"></span><div><strong>Fleet utilization</strong><br><small class="text-muted">Trips: <?= number_format((float)($dk['Trips'] ?? 0)) ?> · Vehicles used: <?= number_format((float)($dk['VehiclesUsed'] ?? 0)) ?></small></div></div><div class="notice-item"><span class="notice-dot"></span><div><strong>Route workload</strong><br><small class="text-muted">Assigned orders: <?= number_format((float)($dk['AssignedOrders'] ?? 0)) ?> · Total distance: <?= number_format((float)($dk['TotalDistance'] ?? 0), 1) ?> km</small></div></div></div></div></section>
+            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?><section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div><?php endforeach; ?></div></section><?php endif; ?>
         </main>
     </div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<?php include __DIR__ . '/includes/scripts.php'; ?>
 </body>
 </html>

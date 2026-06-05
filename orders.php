@@ -1,270 +1,188 @@
 <?php
 require_once __DIR__ . '/connect.php';
+$pageTitle = 'Order List';
+$pageSubtitle = 'Priority prototype: order summary view, create-order transaction and order-status update audit';
 
-// phần xử lý tiếp theo ở dưới
-// 2. XỬ LÝ HÀNH ĐỘNG XÓA MỀM (Soft Delete theo yêu cầu nâng cao)
-if (isset($_GET['action']) && $_GET['action'] == 'delete' && isset($_GET['id'])) {
-    $orderID = intval($_GET['id']);
-    // Cập nhật trường IsDeleted = 1 thay vì xóa cứng khỏi Database
-    $sql_delete = "UPDATE Orders SET IsDeleted = 1, UpdatedAt = NOW() WHERE OrderID = :OrderID";
-    $stmt_del = $pdo->prepare($sql_delete);
-    $stmt_del->execute([':OrderID' => $orderID]);
-    header("Location: orders.php?msg=deleted");
-    exit();
+if (isset($_GET['action'], $_GET['id']) && $_GET['action'] === 'delete') {
+    safe_exec("UPDATE Orders SET IsDeleted = 1, UpdatedAt = NOW() WHERE OrderID = :id", [':id' => (int)$_GET['id']]);
+    safe_exec("INSERT INTO AuditTrails (UserID, TableName, Action, OldData, NewData, CreatedAt) VALUES (NULL, 'Orders', 'SOFT_DELETE', NULL, :data, NOW())", [':data' => json_encode(['OrderID'=>(int)$_GET['id']], JSON_UNESCAPED_UNICODE)]);
+    header('Location: orders.php?msg=deleted');
+    exit;
 }
 
-// 3. TRUY VẤN DANH SÁCH ĐƠN HÀNG (Advanced JOIN)
-// Liên kết các bảng dữ liệu để hiển thị thông tin trực quan
-$sql_orders = "SELECT 
-                    o.OrderID, 
-                    o.OrderDate, 
-                    c.CustomerName, 
-                    u.FullName AS SalesRepName, 
-                    ps.StatusName AS PaymentStatus,
-                    os.StatusName AS OrderStatus,
-                    (SELECT SUM(od.Quantity * od.UnitPrice) FROM OrderDetails od WHERE od.OrderID = o.OrderID AND od.IsDeleted = 0) AS TotalAmount
-               FROM Orders o
-               JOIN Customers c ON o.CustomerID = c.CustomerID
-               LEFT JOIN Users u ON o.SaleRepID = u.UserID
-               LEFT JOIN PaymentStatuses ps ON o.PaymentStatusID = ps.PaymentStatusID
-               LEFT JOIN OrderStatuses os ON o.OrderStatusID = os.OrderStatusID
-               WHERE o.IsDeleted = 0 
-               ORDER BY o.OrderDate DESC";
-$orders = $pdo->query($sql_orders)->fetchAll(PDO::FETCH_ASSOC);
-?>
+$keyword = trim($_GET['q'] ?? '');
+$params = [];
+$where = "o.IsDeleted = 0";
+if ($keyword !== '') {
+    $where .= " AND (CAST(o.OrderID AS CHAR) LIKE :kw OR c.CustomerName LIKE :kw OR COALESCE(u.FullName, '') LIKE :kw OR COALESCE(os.StatusName,'') LIKE :kw)";
+    $params[':kw'] = '%' . $keyword . '%';
+}
 
+// VIEW 1.6 - Tổng hợp đơn hàng
+$orders = safe_all("SELECT 
+        o.OrderID,
+        o.OrderDate,
+        c.CustomerID,
+        c.CustomerName,
+        COALESCE(u.FullName, u.Username, 'System') AS SalesRepName,
+        COALESCE(ps.StatusName, 'Unpaid') AS PaymentStatus,
+        COALESCE(os.StatusName, 'Pending') AS OrderStatus,
+        COALESCE(SUM(od.Quantity * od.UnitPrice), 0) AS TotalAmount,
+        COUNT(od.OrderDetailID) AS LineCount
+    FROM Orders o
+    JOIN Customers c ON o.CustomerID = c.CustomerID
+    LEFT JOIN Users u ON o.SaleRepID = u.UserID
+    LEFT JOIN PaymentStatuses ps ON o.PaymentStatusID = ps.PaymentStatusID
+    LEFT JOIN OrderStatuses os ON o.OrderStatusID = os.OrderStatusID
+    LEFT JOIN OrderDetails od ON od.OrderID = o.OrderID AND od.IsDeleted = 0
+    WHERE {$where}
+    GROUP BY o.OrderID, o.OrderDate, c.CustomerID, c.CustomerName, u.FullName, u.Username, ps.StatusName, os.StatusName
+    ORDER BY o.OrderDate DESC
+    LIMIT 80", $params);
+
+$customers = safe_all("SELECT CustomerID, CustomerName FROM Customers WHERE IsDeleted = 0 ORDER BY CustomerName LIMIT 200");
+$salesReps = safe_all("SELECT UserID, COALESCE(FullName, Username) AS FullName FROM Users WHERE IsDeleted = 0 ORDER BY FullName LIMIT 200");
+$orderStatuses = safe_all("SELECT OrderStatusID, StatusName FROM OrderStatuses WHERE IsDeleted = 0 ORDER BY OrderStatusID");
+$paymentStatuses = safe_all("SELECT PaymentStatusID, StatusName FROM PaymentStatuses WHERE IsDeleted = 0 ORDER BY PaymentStatusID");
+$products = safe_all("SELECT ProductID, ProductName, BasePrice FROM Products WHERE IsDeleted = 0 ORDER BY ProductName LIMIT 200");
+
+$totalOrders = count($orders);
+$totalAmount = 0;
+$pendingOrders = 0;
+foreach ($orders as $o) {
+    $totalAmount += (float)$o['TotalAmount'];
+    if (preg_match('/pending|chờ|new|processing/i', (string)$o['OrderStatus'])) $pendingOrders++;
+}
+
+function badge_for_status($status) {
+    $s = mb_strtolower((string)$status);
+    if (str_contains($s, 'paid') || str_contains($s, 'đã') || str_contains($s, 'delivered') || str_contains($s, 'complete')) return 'badge-success';
+    if (str_contains($s, 'ship') || str_contains($s, 'đang')) return 'badge-info';
+    if (str_contains($s, 'cancel') || str_contains($s, 'hủy')) return 'badge-danger';
+    return 'badge-warning';
+}
+?>
 <!DOCTYPE html>
 <html lang="vi">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PVCFC DMS - Quản Lý Đơn Hàng</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/app.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f6f9; }
-        .sidebar { min-height: 100vh; background-color: #343a40; }
-        .sidebar a { color: #c2c7d0; text-decoration: none; padding: 10px 15px; display: block; border-radius: 5px; margin-bottom: 2px;}
-        .sidebar a:hover, .sidebar a.active { background-color: #007bff; color: white; }
-        .sidebar-heading { color: #6c757d; font-size: 0.8rem; text-transform: uppercase; padding: 10px 15px; margin-top: 10px;}
-        .card-box { border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); border: none; }
-    </style>
-</head>
+<head><?php include __DIR__ . '/includes/head.php'; ?></head>
 <body>
-
-<nav class="navbar navbar-expand-lg navbar-light bg-white shadow-sm px-4">
-    <a class="navbar-brand fw-bold text-primary" href="dashboard.php">
-        <i class="fas fa-leaf text-success"></i> PVCFC DMS
-    </a>
-    <div class="ms-auto">
-        <span class="badge bg-secondary p-2"><i class="fas fa-user-shield"></i> Hệ thống Quản trị</span>
-    </div>
-</nav>
-
-<div class="container-fluid">
-    <div class="row">
-        <nav class="col-md-2 d-none d-md-block sidebar py-3">
-            <div class="position-sticky">
-                <ul class="nav flex-column">
-                    <li><a href="dashboard.php"><i class="fas fa-tachometer-alt me-2"></i> Tổng Quan</a></li>
-                    <div class="sidebar-heading">3. Bán hàng & Đơn hàng</div>
-                    <li><a href="orders.php" class="active"><i class="fas fa-shopping-cart me-2"></i> Quản lý Đơn hàng</a></li>
-                    <li><a href="promotions.php"><i class="fas fa-gift me-2"></i> Khuyến mãi</a></li>
-                    <div class="sidebar-heading">Các Phân Hệ Khác</div>
-                    <li><a href="customers.php"><i class="fas fa-handshake me-2"></i> Đại lý / Khách hàng</a></li>
-                    <li><a href="warehouses.php"><i class="fas fa-warehouse me-2"></i> Kho bãi & Tồn kho</a></li>
-                    <li><a href="logistics.php"><i class="fas fa-truck me-2"></i> Vận tải & Tuyến đường</a></li>
-                </ul>
-            </div>
-        </nav>
-
-        <main class="col-md-10 ms-sm-auto px-md-4 py-4">
-            
-            <div class="d-flex justify-content-between align-items-center pb-2 mb-4 border-bottom">
-                <h1 class="h3">Phân hệ Kinh doanh: Danh sách Đơn hàng</h1>
-                <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addOrderModal">
-                    <i class="fas fa-plus-circle me-1"></i> Lập Đơn Hàng Mới
-                </button>
-            </div>
-
-            <?php if(isset($_GET['msg']) && $_GET['msg'] == 'deleted'): ?>
-                <div class="alert alert-warning alert-dismissible fade show" role="alert">
-                    <i class="fas fa-exclamation-triangle me-2"></i> Đơn hàng đã được chuyển trạng thái ẩn thành công (Soft Delete - IsDeleted=1).
-                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+<div class="app-shell">
+    <?php include __DIR__ . '/includes/sidebar.php'; ?>
+    <div class="main-wrap">
+        <?php include __DIR__ . '/includes/topbar.php'; ?>
+        <main class="page-content">
+            <?php if (!empty($_GET['msg'])): ?>
+                <div class="alert alert-success border-0 rounded-4 shadow-sm mb-4">
+                    <i class="fa-solid fa-circle-check me-2"></i>
+                    <?php if ($_GET['msg'] === 'success'): ?>Đơn hàng mới đã được tạo bằng transaction: Orders + OrderDetails + Inventory + Invoice.<?php endif; ?>
+                    <?php if ($_GET['msg'] === 'deleted'): ?>Đơn hàng đã được ẩn bằng Soft Delete.<?php endif; ?>
+                    <?php if ($_GET['msg'] === 'status_updated'): ?>Trạng thái đơn hàng đã cập nhật và ghi AuditTrails.<?php endif; ?>
                 </div>
             <?php endif; ?>
 
-            <div class="card card-box">
-                <div class="card-body p-0">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Mã ĐH</th>
-                                <th>Ngày Lập Đơn</th>
-                                <th>Khách Hàng (Đại Lý)</th>
-                                <th>Nhân Viên Sale</th>
-                                <th>Giá Trị Đơn Hàng</th>
-                                <th>Thanh Toán</th>
-                                <th>Vận Chuyển</th>
-                                <th class="text-center">Thao tác</th>
-                            </tr>
-                        </thead>
+            <section class="kpi-grid">
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-list-check"></i></div><div class="kpi-label">Orders shown</div><div class="kpi-value"><?= number_format($totalOrders) ?></div><div class="kpi-foot">VIEW 1.6</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-sack-dollar"></i></div><div class="kpi-label">Order Value</div><div class="kpi-value"><?= money_vnd($totalAmount) ?></div><div class="kpi-foot">SUM quantity × unit price</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-hourglass-half"></i></div><div class="kpi-label">Pending</div><div class="kpi-value"><?= number_format($pendingOrders) ?></div><div class="kpi-foot">Status update demo</div></article>
+                <article class="kpi-card"><div class="kpi-icon"><i class="fa-solid fa-file-invoice"></i></div><div class="kpi-label">Create Flow</div><div class="kpi-value" style="font-size:1.35rem;">Order→Invoice</div><div class="kpi-foot">Procedure 1.3 prototype</div></article>
+            </section>
+
+            <section class="toolbar">
+                <form class="filter-form" method="GET" action="orders.php">
+                    <input class="form-control-dms" type="search" name="q" value="<?= h($keyword) ?>" placeholder="Search by order ID, customer, sales rep..." style="min-width: 360px;">
+                    <button class="btn-dms btn-outline-dms" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Search</button>
+                    <?php if ($keyword !== ''): ?><a class="btn-dms btn-outline-dms" href="orders.php">Clear</a><?php endif; ?>
+                </form>
+                <button id="create-order" class="btn-dms btn-primary-dms" data-bs-toggle="modal" data-bs-target="#addOrderModal"><i class="fa-solid fa-plus"></i> Create New Order</button>
+            </section>
+
+            <section class="panel">
+                <div class="panel-header"><h3 class="panel-title">Order Summary <span class="badge-dms badge-info">VIEW 1.6</span></h3><span class="badge-dms badge-muted">Showing <?= count($orders) ?> orders</span></div>
+                <div class="table-wrap">
+                    <table class="table-dms">
+                        <thead><tr><th>Order ID</th><th>Created Date</th><th>Customer</th><th>Sales Rep</th><th>Total Amount</th><th>Payment</th><th>Status</th><th class="text-end">Action</th></tr></thead>
                         <tbody>
-                            <?php if (count($orders) > 0): ?>
-                                <?php foreach ($orders as $row): ?>
-                                    <tr>
-                                        <td class="fw-bold text-primary">#ORD-<?= $row['OrderID'] ?></td>
-                                        <td><?= date('d/m/Y H:i', strtotime($row['OrderDate'])) ?></td>
-                                        <td><?= htmlspecialchars($row['CustomerName']) ?></td>
-                                        <td><?= htmlspecialchars($row['SalesRepName'] ?? 'Hệ thống tự động') ?></td>
-                                        <td class="fw-bold text-success">₫<?= number_format($row['TotalAmount'] ?? 0, 0, ',', '.') ?></td>
-                                        <td>
-                                            <?php 
-                                            $p_status = $row['PaymentStatus'] ?? 'Chưa rõ';
-                                            $p_class = ($p_status == 'Paid' || $p_status == 'Đã thanh toán') ? 'bg-success' : 'bg-warning text-dark';
-                                            echo "<span class='badge $p_class'>$p_status</span>";
-                                            ?>
-                                        </td>
-                                        <td>
-                                            <?php 
-                                            $o_status = $row['OrderStatus'] ?? 'Chưa rõ';
-                                            $o_class = ($o_status == 'Delivered' || $o_status == 'Đã giao') ? 'bg-success' : (($o_status == 'Shipping' || $o_status == 'Đang giao') ? 'bg-info' : 'bg-secondary');
-                                            echo "<span class='badge $o_class'>$o_status</span>";
-                                            ?>
-                                        </td>
-                                        <td class="text-center">
-                                            <button class="btn btn-sm btn-outline-info me-1 btn-view-details" data-id="<?= $row['OrderID'] ?>" title="Xem chi tiết đơn hàng">
-                                                <i class="fas fa-eye"></i>
-                                            </button>
-                                            <a href="orders.php?action=delete&id=<?= $row['OrderID'] ?>" class="btn btn-sm btn-outline-danger" onclick="return confirm('Bạn có chắc chắn muốn xóa mềm đơn hàng này? Dữ liệu gốc trong bảng CSDL sẽ không mất đi.')" title="Xóa mềm">
-                                                <i class="fas fa-trash-alt"></i>
-                                            </a>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            <?php else: ?>
-                                <tr>
-                                    <td colspan="8" class="text-center py-4 text-muted">Không tìm thấy đơn hàng nào hoạt động (IsDeleted = 0).</td>
-                                </tr>
-                            <?php endif; ?>
+                        <?php if ($orders): foreach ($orders as $row): ?>
+                            <tr>
+                                <td><strong>#ORD-<?= h($row['OrderID']) ?></strong><br><small class="text-muted"><?= h($row['LineCount']) ?> lines</small></td>
+                                <td><?= h(date('d/m/Y H:i', strtotime($row['OrderDate']))) ?></td>
+                                <td><a href="customers.php?q=<?= urlencode($row['CustomerName']) ?>"><?= h($row['CustomerName']) ?></a></td>
+                                <td><?= h($row['SalesRepName'] ?: 'System') ?></td>
+                                <td><strong><?= money_vnd($row['TotalAmount']) ?></strong></td>
+                                <td><span class="badge-dms <?= badge_for_status($row['PaymentStatus']) ?>"><?= h($row['PaymentStatus']) ?></span></td>
+                                <td><span class="badge-dms <?= badge_for_status($row['OrderStatus']) ?>"><?= h($row['OrderStatus']) ?></span></td>
+                                <td class="text-end">
+                                    <button class="btn-dms btn-outline-dms btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#detailModal<?= h($row['OrderID']) ?>"><i class="fa-regular fa-eye"></i></button>
+                                    <button class="btn-dms btn-outline-dms btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#statusModal<?= h($row['OrderID']) ?>"><i class="fa-solid fa-pen-to-square"></i></button>
+                                    <a class="btn-dms btn-danger-dms btn-sm" href="orders.php?action=delete&id=<?= h($row['OrderID']) ?>" onclick="return confirmSoftDelete('Ẩn đơn hàng này bằng Soft Delete?')"><i class="fa-regular fa-trash-can"></i></a>
+                                </td>
+                            </tr>
+                        <?php endforeach; else: ?>
+                            <tr><td colspan="8" class="empty-state">Không tìm thấy đơn hàng phù hợp.</td></tr>
+                        <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </section>
+            <?php if (!empty($GLOBALS['DMS_QUERY_ERRORS'])): ?>
+                <section class="panel mt-4"><div class="panel-header"><h3 class="panel-title">Query errors</h3></div><div class="panel-body notice-list"><?php foreach (array_slice($GLOBALS['DMS_QUERY_ERRORS'], 0, 5) as $err): ?><div class="notice-item danger"><span class="notice-dot"></span><div><strong><?= h($err['error']) ?></strong><br><small class="text-muted"><?= h($err['sql']) ?></small></div></div><?php endforeach; ?></div></section>
+            <?php endif; ?>
         </main>
     </div>
 </div>
 
-<div class="modal fade" id="orderDetailsModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title"><i class="fas fa-info-circle text-info"></i> Chi Tiết Đơn Hàng <span id="modalOrderTitle"></span></h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div id="orderDetailsContent">
-                    <p class="text-center text-muted"><i class="fas fa-spinner fa-spin"></i> Đang tải dữ liệu thực tế từ bảng <b>OrderDetails</b> và <b>Products</b>...</p>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
-            </div>
+<?php foreach ($orders as $row):
+    $details = safe_all("SELECT p.ProductName, od.Quantity, od.UnitPrice, od.Quantity * od.UnitPrice AS LineTotal
+        FROM OrderDetails od JOIN Products p ON p.ProductID = od.ProductID
+        WHERE od.OrderID = :id AND od.IsDeleted = 0", [':id' => $row['OrderID']]);
+?>
+<div class="modal fade" id="detailModal<?= h($row['OrderID']) ?>" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title"><i class="fa-solid fa-receipt text-success me-2"></i>Order #ORD-<?= h($row['OrderID']) ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <div class="grid-3 mb-3"><div class="kpi-card"><div class="kpi-label">Customer</div><div class="fw-bold mt-2"><?= h($row['CustomerName']) ?></div></div><div class="kpi-card"><div class="kpi-label">Payment</div><div class="mt-2"><span class="badge-dms <?= badge_for_status($row['PaymentStatus']) ?>"><?= h($row['PaymentStatus']) ?></span></div></div><div class="kpi-card"><div class="kpi-label">Total</div><div class="fw-bold mt-2"><?= money_vnd($row['TotalAmount']) ?></div></div></div>
+            <div class="table-wrap"><table class="table-dms"><thead><tr><th>Product</th><th>Quantity</th><th>Unit Price</th><th>Line Total</th></tr></thead><tbody><?php if ($details): foreach ($details as $d): ?><tr><td><?= h($d['ProductName']) ?></td><td><?= number_format((float)$d['Quantity']) ?></td><td><?= money_vnd($d['UnitPrice']) ?></td><td><strong><?= money_vnd($d['LineTotal']) ?></strong></td></tr><?php endforeach; else: ?><tr><td colspan="4" class="empty-state">Chưa có chi tiết đơn hàng.</td></tr><?php endif; ?></tbody></table></div>
         </div>
-    </div>
+        <div class="modal-footer"><button class="btn-dms btn-outline-dms" data-bs-dismiss="modal">Close</button></div>
+    </div></div>
 </div>
+<div class="modal fade" id="statusModal<?= h($row['OrderID']) ?>" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <form action="process_order_status.php" method="POST">
+            <div class="modal-header"><h5 class="modal-title"><i class="fa-solid fa-pen-to-square text-success me-2"></i>Update Order Status #ORD-<?= h($row['OrderID']) ?></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <input type="hidden" name="order_id" value="<?= h($row['OrderID']) ?>">
+                <label class="form-label">New Order Status</label>
+                <select class="form-select-dms w-100" name="order_status_id" required>
+                    <?php foreach ($orderStatuses as $st): ?><option value="<?= h($st['OrderStatusID']) ?>" <?= $st['StatusName']===$row['OrderStatus']?'selected':'' ?>><?= h($st['StatusName']) ?></option><?php endforeach; ?>
+                </select>
+                <small class="text-muted d-block mt-2">Procedure 1.4 prototype: UPDATE Orders + INSERT AuditTrails.</small>
+            </div>
+            <div class="modal-footer"><button class="btn-dms btn-outline-dms" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn-dms btn-primary-dms" type="submit">Update Status</button></div>
+        </form>
+    </div></div>
+</div>
+<?php endforeach; ?>
 
 <div class="modal fade" id="addOrderModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form action="process_order.php" method="POST">
-                <div class="modal-header">
-                    <h5 class="modal-title"><i class="fas fa-file-invoice"></i> Lập Đơn Hàng Mới</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
+        <form action="process_order.php" method="POST">
+            <div class="modal-header"><h5 class="modal-title"><i class="fa-solid fa-plus text-success me-2"></i>Create New Order <span class="badge-dms badge-info">Procedure 1.3</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6"><label class="form-label">Customer</label><select class="form-select-dms w-100" name="customer_id" required><?php foreach ($customers as $c): ?><option value="<?= h($c['CustomerID']) ?>"><?= h($c['CustomerName']) ?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-6"><label class="form-label">Sales Rep</label><select class="form-select-dms w-100" name="salerep_id"><option value="">System</option><?php foreach ($salesReps as $u): ?><option value="<?= h($u['UserID']) ?>"><?= h($u['FullName']) ?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-6"><label class="form-label">Order Status</label><select class="form-select-dms w-100" name="order_status_id"><?php foreach ($orderStatuses as $s): ?><option value="<?= h($s['OrderStatusID']) ?>"><?= h($s['StatusName']) ?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-6"><label class="form-label">Payment Status</label><select class="form-select-dms w-100" name="payment_status_id"><?php foreach ($paymentStatuses as $s): ?><option value="<?= h($s['PaymentStatusID']) ?>"><?= h($s['StatusName']) ?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-8"><label class="form-label">Product</label><select class="form-select-dms w-100" name="product_id" required><?php foreach ($products as $p): ?><option value="<?= h($p['ProductID']) ?>"><?= h($p['ProductName']) ?> — <?= money_vnd($p['BasePrice']) ?></option><?php endforeach; ?></select></div>
+                    <div class="col-md-4"><label class="form-label">Quantity</label><input class="form-control-dms w-100" type="number" name="quantity" value="1" min="1" required></div>
                 </div>
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label">Chọn Khách Hàng (Bảng Customers)</label>
-                        <select class="form-select" name="customer_id" required>
-                            <option value="1">Đại lý Phân bón An Khang</option>
-                            <option value="2">HTX Nông nghiệp Tân Hưng</option>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Nhân Viên Kinh Doanh phụ trách (Bảng Users)</label>
-                        <select class="form-select" name="salerep_id">
-                            <option value="1">Lưu Trần Tâm Anh</option>
-                            <option value="2">Admin</option>
-                        </select>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Trạng Thái Đơn Hàng</label>
-                            <select class="form-select" name="order_status_id">
-                                <option value="1">Chờ Duyệt (Pending)</option>
-                                <option value="2">Đã Xác Nhận (Confirmed)</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Trạng Thái Thanh Toán</label>
-                            <select class="form-select" name="payment_status_id">
-                                <option value="1">Chưa Thanh Toán (Unpaid)</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
-                    <button type="submit" class="btn btn-primary">Lưu Đơn Hàng</button>
-                </div>
-            </form>
-        </div>
-    </div>
+                <div class="alert alert-info border-0 rounded-4 mt-3 mb-0">Transaction sẽ kiểm tra tín dụng, kiểm tra tồn kho, tạo Orders, OrderDetails, giảm InventoryItems và tạo Invoices. Nếu lỗi sẽ rollback.</div>
+            </div>
+            <div class="modal-footer"><button class="btn-dms btn-outline-dms" type="button" data-bs-dismiss="modal">Cancel</button><button class="btn-dms btn-primary-dms" type="submit">Save Order</button></div>
+        </form>
+    </div></div>
 </div>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<script>
-$(document).ready(function() {
-    // Xử lý sự kiện bấm Xem chi tiết đơn hàng (Sử dụng AJAX nạp dữ liệu từ file riêng biệt tương tự cấu trúc bài tham khảo)
-    $('.btn-view-details').on('click', function() {
-        var orderId = $(document).ready().find(this).data('id');
-        $('#modalOrderTitle').text('#ORD-' + orderId);
-        $('#orderDetailsModal').modal('show');
-        
-        // Mô phỏng luồng gọi AJAX kéo dữ liệu chi tiết
-        // Trong thực tế, bạn sẽ tạo file: ajax_files/get_order_details.php?id=orderId
-        setTimeout(function() {
-            var sampleHTML = `
-                <table class="table table-bordered table-sm">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>Sản phẩm (Products)</th>
-                            <th class="text-end">Số lượng</th>
-                            <th class="text-end">Đơn giá snapshot</th>
-                            <th class="text-end">Thành tiền</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td>Đạm Cà Mau (Urea hạt đục)</td>
-                            <td class="text-end">100 bao</td>
-                            <td class="text-end">₫850.000</td>
-                            <td class="text-end fw-bold">₫85.000.000</td>
-                        </tr>
-                        <tr>
-                            <td>Nông nghiệp NPK 16-16-8</td>
-                            <td class="text-end">35 bao</td>
-                            <td class="text-end">₫1.014.285</td>
-                            <td class="text-end fw-bold">₫35,500,000</td>
-                        </tr>
-                    </tbody>
-                </table>`;
-            $('#orderDetailsContent').html(sampleHTML);
-        }, 400);
-    });
-});
-</script>
+<?php include __DIR__ . '/includes/scripts.php'; ?>
 </body>
 </html>

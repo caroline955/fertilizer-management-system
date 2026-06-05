@@ -1,111 +1,132 @@
 <?php
 require_once __DIR__ . '/connect.php';
 
-// phần xử lý tiếp theo ở dưới
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Location: orders.php');
+    exit;
+}
+if (!$pdo) die('Không thể kết nối database.');
 
-// 2. KIỂM TRA REQUEST LÀ POST
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    
-    // Thu thập dữ liệu từ Form gửi lên
-    $customer_id = intval($_POST['customer_id']);
-    $salerep_id = intval($_POST['salerep_id']);
-    $order_status_id = intval($_POST['order_status_id']);
-    $payment_status_id = intval($_POST['payment_status_id']);
+$customerId = (int)($_POST['customer_id'] ?? 0);
+$saleRepId = (int)($_POST['salerep_id'] ?? 0);
+$orderStatusId = (int)($_POST['order_status_id'] ?? 0);
+$paymentStatusId = (int)($_POST['payment_status_id'] ?? 0);
+$productId = (int)($_POST['product_id'] ?? 0);
+$quantity = max(1, (int)($_POST['quantity'] ?? 1));
 
-    /* * TRONG THỰC TẾ: Mảng sản phẩm sẽ được gửi từ giỏ hàng (Cart) qua thẻ <input name="products[]">
-     * Ở đây tôi giả lập một giỏ hàng mảng tĩnh gồm 2 sản phẩm đại lý vừa chọn
-     */
-    $cart_items = [
-        ['product_id' => 1, 'quantity' => 100], // 100 bao Đạm Cà Mau
-        ['product_id' => 3, 'quantity' => 50]   // 50 bao NPK Cà Mau
-    ];
+try {
+    $pdo->beginTransaction();
 
-    try {
-        // ==============================================================================
-        // BƯỚC 1: KHỞI TẠO TRANSACTION (Bắt đầu khóa các bảng liên quan)
-        // ==============================================================================
-        $pdo->beginTransaction();
+    $stmtPrice = $pdo->prepare("SELECT ProductName, BasePrice FROM Products WHERE ProductID = :product AND IsDeleted = 0");
+    $stmtPrice->execute([':product' => $productId]);
+    $product = $stmtPrice->fetch();
+    if (!$product) throw new Exception('Sản phẩm không tồn tại hoặc đã bị ẩn.');
 
-        // ------------------------------------------------------------------------------
-        // BƯỚC 2: INSERT VÀO BẢNG `Orders` (Bảng Cha)
-        // ------------------------------------------------------------------------------
-        $sql_order = "INSERT INTO Orders (CustomerID, SaleRepID, PaymentStatusID, OrderStatusID, OrderDate, IsDeleted, CreatedAt, UpdatedAt) 
-                      VALUES (:CustomerID, :SaleRepID, :PaymentStatusID, :OrderStatusID, NOW(), 0, NOW(), NOW())";
-        
-        // Sử dụng Prepared Statement để chống SQL Injection tuyệt đối
-        $stmt_order = $pdo->prepare($sql_order);
-        $stmt_order->execute([
-            ':CustomerID' => $customer_id,
-            ':SaleRepID' => $salerep_id,
-            ':PaymentStatusID' => $payment_status_id,
-            ':OrderStatusID' => $order_status_id
-        ]);
+    $unitPrice = (float)$product['BasePrice'];
+    $lineTotal = $unitPrice * $quantity;
 
-        // LẤY OrderID VỪA ĐƯỢC TẠO TỰ ĐỘNG ĐỂ LÀM KHÓA NGOẠI CHO BẢNG OrderDetails
-        $new_order_id = $pdo->lastInsertId();
-
-        // ------------------------------------------------------------------------------
-        // BƯỚC 3: INSERT VÀO BẢNG `OrderDetails` (Bảng Con) - Xử lý Snapshot Giá
-        // ------------------------------------------------------------------------------
-        $sql_detail = "INSERT INTO OrderDetails (OrderID, ProductID, Quantity, UnitPrice, IsDeleted, CreatedAt, UpdatedAt) 
-                       VALUES (:OrderID, :ProductID, :Quantity, :UnitPrice, 0, NOW(), NOW())";
-        $stmt_detail = $pdo->prepare($sql_detail);
-
-        // Lặp qua từng sản phẩm trong giỏ hàng để insert
-        foreach ($cart_items as $item) {
-            $prod_id = $item['product_id'];
-            $qty = $item['quantity'];
-
-            // Kỹ thuật Snapshot: Lấy giá gốc TẠI THỜI ĐIỂM HIỆN TẠI từ bảng Products
-            // (Đảm bảo giá trong đơn hàng không bị đổi nếu sau này công ty cập nhật bảng giá)
-            $stmt_price = $pdo->prepare("
-                SELECT UnitPrice 
-                FROM ProductPrices 
-                WHERE ProductID = ? AND IsDeleted = 0
-                ORDER BY PriceListID DESC
-                LIMIT 1
-            ");
-            $stmt_price->execute([$prod_id]);
-            $current_price = $stmt_price->fetchColumn();
-
-            if (!$current_price) {
-                // Nếu sản phẩm không tồn tại, ném lỗi để hủy toàn bộ quá trình
-                throw new Exception("Sản phẩm ID {$prod_id} không tồn tại hoặc đã ngừng kinh doanh.");
+    // Credit validation: current debt + new order must not exceed MaxLimit when limit exists.
+    if (table_exists('CreditLimits')) {
+        $creditStmt = $pdo->prepare("SELECT MaxLimit FROM CreditLimits WHERE CustomerID = :customer AND IsDeleted = 0 FOR UPDATE");
+        $creditStmt->execute([':customer' => $customerId]);
+        $maxLimit = $creditStmt->fetchColumn();
+        if ($maxLimit !== false && (float)$maxLimit > 0) {
+            $debtStmt = $pdo->prepare("SELECT COALESCE(SUM(i.TotalAmount),0) - COALESCE((SELECT SUM(p.AmountPaid) FROM Payments p JOIN Invoices pi ON pi.InvoiceID = p.InvoiceID JOIN Orders po ON po.OrderID = pi.OrderID WHERE po.CustomerID = :customer2 AND pi.IsDeleted = 0), 0)
+                                      FROM Invoices i JOIN Orders o ON o.OrderID = i.OrderID
+                                      WHERE o.CustomerID = :customer AND i.IsDeleted = 0");
+            $debtStmt->execute([':customer' => $customerId, ':customer2' => $customerId]);
+            $currentDebt = (float)$debtStmt->fetchColumn();
+            if ($currentDebt + $lineTotal > (float)$maxLimit) {
+                throw new Exception('Vượt hạn mức tín dụng. Current debt + new order > MaxLimit.');
             }
-
-            // Ghi chi tiết đơn hàng
-            $stmt_detail->execute([
-                ':OrderID' => $new_order_id,
-                ':ProductID' => $prod_id,
-                ':Quantity' => $qty,
-                ':UnitPrice' => $current_price // Ghi chết mức giá (Snapshot) vào lúc này
-            ]);
         }
-
-        // ==============================================================================
-        // BƯỚC 4: XÁC NHẬN TRANSACTION (COMMIT) - Lưu toàn bộ dữ liệu vào ổ cứng
-        // ==============================================================================
-        $pdo->commit();
-
-        // Chuyển hướng về trang danh sách với thông báo thành công
-        header("Location: orders.php?msg=success&newid=" . $new_order_id);
-        exit();
-
-    } catch (Exception $e) {
-        // ==============================================================================
-        // BƯỚC 5: HỦY BỎ TRANSACTION (ROLLBACK) NẾU CÓ LỖI
-        // ==============================================================================
-        // Nếu có lỗi ở BẤT KỲ ĐÂU (chẳng hạn lưu OrderDetails lỗi), lệnh Rollback 
-        // sẽ tự động xóa luôn cái Order đã insert ở Bước 2. Trả CSDL về trạng thái ban đầu.
-        $pdo->rollBack();
-        
-        // Trả về trang lỗi
-        die("LỖI GIAO DỊCH (TRANSACTION ABORTED): Đã hoàn tác toàn bộ thao tác. Lỗi chi tiết: " . $e->getMessage());
     }
 
-} else {
-    // Nếu truy cập file này trực tiếp trên URL mà không qua nút Submit
-    header("Location: orders.php");
-    exit();
+    // Inventory validation and allocation: choose warehouse with highest available stock.
+    $inventoryItemId = null;
+    if (table_exists('InventoryItems')) {
+        $stockStmt = $pdo->prepare("SELECT ItemID, Quantity FROM InventoryItems WHERE ProductID = :product AND IsDeleted = 0 ORDER BY Quantity DESC LIMIT 1 FOR UPDATE");
+        $stockStmt->execute([':product' => $productId]);
+        $stock = $stockStmt->fetch();
+        if ($stock) {
+            if ((int)$stock['Quantity'] < $quantity) {
+                throw new Exception('Không đủ tồn kho để tạo đơn. Tồn hiện tại: ' . (int)$stock['Quantity']);
+            }
+            $inventoryItemId = (int)$stock['ItemID'];
+        }
+    }
+
+    $stmtOrder = $pdo->prepare("INSERT INTO Orders
+        (CustomerID, SaleRepID, PaymentStatusID, OrderStatusID, OrderDate, IsDeleted, CreatedAt, UpdatedAt)
+        VALUES (:customer, :sale_rep, :payment_status, :order_status, NOW(), 0, NOW(), NOW())");
+    $stmtOrder->execute([
+        ':customer' => $customerId,
+        ':sale_rep' => $saleRepId ?: null,
+        ':payment_status' => $paymentStatusId ?: null,
+        ':order_status' => $orderStatusId ?: null,
+    ]);
+    $newOrderId = (int)$pdo->lastInsertId();
+
+    $stmtDetail = $pdo->prepare("INSERT INTO OrderDetails
+        (OrderID, ProductID, Quantity, UnitPrice, IsDeleted, CreatedAt, UpdatedAt)
+        VALUES (:order_id, :product_id, :quantity, :unit_price, 0, NOW(), NOW())");
+    $stmtDetail->execute([
+        ':order_id' => $newOrderId,
+        ':product_id' => $productId,
+        ':quantity' => $quantity,
+        ':unit_price' => $unitPrice,
+    ]);
+    $newOrderDetailId = (int)$pdo->lastInsertId();
+
+    if ($inventoryItemId) {
+        $pdo->prepare("UPDATE InventoryItems SET Quantity = Quantity - :qty, UpdatedAt = NOW() WHERE ItemID = :item")
+            ->execute([':qty' => $quantity, ':item' => $inventoryItemId]);
+
+        if (table_exists('InventoryTransactions')) {
+            $typeId = safe_one("SELECT TransactionTypeID FROM InventoryTransactionTypes WHERE IsDeleted = 0 AND (LOWER(TypeName) LIKE '%out%' OR TypeName LIKE '%Xuất%' OR TypeName LIKE '%xuat%') ORDER BY TransactionTypeID LIMIT 1", [], null);
+            $pdo->prepare("INSERT INTO InventoryTransactions (ItemID, TransactionTypeID, QuantityChange, Reason, CreatedAt)
+                           VALUES (:item, :type_id, :change_qty, :reason, NOW())")
+                ->execute([
+                    ':item' => $inventoryItemId,
+                    ':type_id' => $typeId,
+                    ':change_qty' => -$quantity,
+                    ':reason' => 'Auto stock out for Order #' . $newOrderId,
+                ]);
+        }
+
+        if (table_exists('OrderFulfillments')) {
+            $warehouseId = safe_one("SELECT WarehouseID FROM InventoryItems WHERE ItemID = :item", [':item' => $inventoryItemId], null);
+            if ($warehouseId) {
+                $pdo->prepare("INSERT INTO OrderFulfillments (OrderDetailID, WarehouseID, QuantityAllocated, CreatedAt)
+                               VALUES (:detail, :warehouse, :qty, NOW())")
+                    ->execute([':detail' => $newOrderDetailId, ':warehouse' => $warehouseId, ':qty' => $quantity]);
+            }
+        }
+    }
+
+    if (table_exists('Invoices')) {
+        $invoiceStatusId = null;
+        if (table_exists('InvoiceStatuses')) {
+            $invoiceStatusId = safe_one("SELECT InvoiceStatusID FROM InvoiceStatuses WHERE IsDeleted = 0 ORDER BY InvoiceStatusID LIMIT 1", [], null);
+        }
+        $pdo->prepare("INSERT INTO Invoices (OrderID, InvoiceStatusID, TotalAmount, IssuedAt, IsDeleted, CreatedAt, UpdatedAt)
+                       VALUES (:order_id, :invoice_status_id, :total_amount, NOW(), 0, NOW(), NOW())")
+            ->execute([':order_id' => $newOrderId, ':invoice_status_id' => $invoiceStatusId, ':total_amount' => $lineTotal]);
+    }
+
+    if (table_exists('AuditTrails')) {
+        $pdo->prepare("INSERT INTO AuditTrails (UserID, TableName, Action, OldData, NewData, CreatedAt)
+                       VALUES (:user_id, 'Orders', 'INSERT', NULL, :new_data, NOW())")
+            ->execute([
+                ':user_id' => $saleRepId ?: null,
+                ':new_data' => json_encode(['OrderID' => $newOrderId, 'ProductID' => $productId, 'Quantity' => $quantity, 'Total' => $lineTotal], JSON_UNESCAPED_UNICODE),
+            ]);
+    }
+
+    $pdo->commit();
+    header('Location: orders.php?msg=success&newid=' . $newOrderId);
+    exit;
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) $pdo->rollBack();
+    die('LỖI TRANSACTION: Đã rollback toàn bộ thao tác. Chi tiết: ' . h($e->getMessage()));
 }
-?>
