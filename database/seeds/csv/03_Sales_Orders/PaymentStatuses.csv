@@ -1,0 +1,4 @@
+﻿PaymentStatusID,StatusName,IsDeleted,CreatedAt,UpdatedAt
+1,Unpaid,0,2024-08-01 05:00:00,2024-08-01 05:00:00
+2,Partial,0,2024-08-01 07:00:00,2024-08-01 07:00:00
+3,Paid,0,2024-08-01 09:00:00,2024-08-01 09:00:00

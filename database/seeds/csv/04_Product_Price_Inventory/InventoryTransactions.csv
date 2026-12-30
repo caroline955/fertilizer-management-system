@@ -1,0 +1,41 @@
+﻿TransactionID,ItemID,TransactionTypeID,QuantityChange,Reason,CreatedAt
+1,1,1,90,Inbound from PVCFC factory batch AUG2024-01,2024-08-02 09:01:00
+2,2,1,95,Inbound from PVCFC factory batch AUG2024-02,2024-08-03 10:02:00
+3,3,1,100,Inbound from PVCFC factory batch AUG2024-03,2024-08-04 11:03:00
+4,4,1,105,Inbound from PVCFC factory batch AUG2024-04,2024-08-05 12:04:00
+5,5,1,110,Inbound from PVCFC factory batch AUG2024-05,2024-08-06 13:05:00
+6,6,1,115,Inbound from PVCFC factory batch AUG2024-06,2024-08-07 14:06:00
+7,7,1,120,Inbound from PVCFC factory batch AUG2024-07,2024-08-08 15:07:00
+8,8,1,125,Inbound from PVCFC factory batch AUG2024-08,2024-08-09 16:08:00
+9,9,2,-10,Outbound allocation for confirmed customer order #9,2024-08-10 09:09:00
+10,10,2,-12,Outbound allocation for confirmed customer order #10,2024-08-11 10:10:00
+11,11,2,-14,Outbound allocation for confirmed customer order #11,2024-08-12 11:11:00
+12,12,2,-16,Outbound allocation for confirmed customer order #12,2024-08-13 12:12:00
+13,13,2,-18,Outbound allocation for confirmed customer order #13,2024-08-14 13:13:00
+14,14,2,-20,Outbound allocation for confirmed customer order #14,2024-08-15 14:14:00
+15,15,2,-22,Outbound allocation for confirmed customer order #15,2024-08-16 15:15:00
+16,16,2,-24,Outbound allocation for confirmed customer order #16,2024-08-17 16:16:00
+17,17,3,-3,Inventory adjustment after physical count #17,2024-08-18 09:17:00
+18,18,3,2,Inventory adjustment after physical count #18,2024-08-19 10:18:00
+19,19,3,-5,Inventory adjustment after physical count #19,2024-08-20 11:19:00
+20,20,3,4,Inventory adjustment after physical count #20,2024-08-21 12:20:00
+21,21,3,-2,Inventory adjustment after physical count #21,2024-08-22 13:21:00
+22,22,3,3,Inventory adjustment after physical count #22,2024-08-23 14:22:00
+23,23,3,-4,Inventory adjustment after physical count #23,2024-08-24 15:23:00
+24,24,3,1,Inventory adjustment after physical count #24,2024-08-25 16:24:00
+25,25,4,6,Return inbound from approved ReturnRequestID 1,2024-08-26 09:25:00
+26,26,4,2,Return inbound from approved ReturnRequestID 2,2024-08-27 10:26:00
+27,27,4,3,Return inbound from approved ReturnRequestID 3,2024-08-28 11:27:00
+28,28,4,4,Return inbound from approved ReturnRequestID 4,2024-08-29 12:28:00
+29,29,4,5,Return inbound from approved ReturnRequestID 5,2024-08-30 13:29:00
+30,30,4,6,Return inbound from approved ReturnRequestID 6,2024-08-31 14:30:00
+31,31,4,2,Return inbound from approved ReturnRequestID 7,2024-09-01 15:31:00
+32,32,4,3,Return inbound from approved ReturnRequestID 8,2024-09-02 16:32:00
+33,33,5,-6,"Transfer out to another warehouse, transfer batch TR-33",2024-09-03 09:33:00
+34,34,5,7,"Transfer in from another warehouse, transfer batch TR-33",2024-09-04 10:34:00
+35,35,5,-8,"Transfer out to another warehouse, transfer batch TR-35",2024-09-05 11:35:00
+36,36,5,9,"Transfer in from another warehouse, transfer batch TR-35",2024-09-06 12:36:00
+37,37,5,-6,"Transfer out to another warehouse, transfer batch TR-37",2024-09-07 13:37:00
+38,38,5,7,"Transfer in from another warehouse, transfer batch TR-37",2024-09-08 14:38:00
+39,39,5,-8,"Transfer out to another warehouse, transfer batch TR-39",2024-09-09 15:39:00
+40,40,5,9,"Transfer in from another warehouse, transfer batch TR-39",2024-09-10 16:40:00

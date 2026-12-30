@@ -1,0 +1,10 @@
+﻿ReturnID,OrderID,Reason,IsDeleted,CreatedAt,UpdatedAt
+1,1,Damaged packaging after delivery,0,2024-08-10 05:30:00,2024-08-10 06:00:00
+2,2,Product became wet during transport,0,2024-08-11 07:30:00,2024-08-11 08:00:00
+3,3,Wrong product delivered,0,2024-08-12 09:30:00,2024-08-12 10:00:00
+4,4,Customer requested return after inspection,0,2024-08-13 11:30:00,2024-08-13 12:00:00
+5,5,Fertilizer bag torn during unloading,0,2024-08-14 13:30:00,2024-08-14 14:00:00
+6,6,Quality check failed at customer site,0,2024-08-15 05:30:00,2024-08-15 06:00:00
+7,7,Partial return after delivered order,0,2024-08-16 07:30:00,2024-08-16 08:00:00
+8,8,Returned due to clumped fertilizer,0,2024-08-17 09:30:00,2024-08-17 10:00:00
+9,9,Return request after completed shipment,0,2024-08-18 11:30:00,2024-08-18 12:00:00
